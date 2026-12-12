@@ -1,7 +1,8 @@
+import { CUT_MS, NEXT_VISIT_MS, RESTORE_MS, readRaid, type Raid } from './grouch-timing'
 import { santaStartForSwitch } from './santa-timing'
 
 /** Independent room register. Logical versions avoid client clock skew; actor breaks ties. */
-export type CavePartyState = { on: boolean; revision: number; actor: string; startedAt?: number; santaStart?: number }
+export type CavePartyState = { on: boolean; revision: number; actor: string; startedAt?: number; santaStart?: number; raid?: Raid }
 export const INITIAL_CAVE_PARTY: CavePartyState = { on: false, revision: 0, actor: '' }
 function switchEvents(channel: string) {
   return { set: channel + '_set', request: channel + '_request', snapshot: channel + '_snapshot' }
@@ -20,6 +21,12 @@ export function applyCavePartyState(current: CavePartyState, candidate: unknown)
     result.startedAt = next.startedAt
   if (typeof next.santaStart === 'number' && Number.isSafeInteger(next.santaStart) && next.santaStart >= 0 && next.santaStart <= Date.now() + 5000)
     result.santaStart = next.santaStart
+  const raid = readRaid(next.raid, Date.now())
+  if (raid) {
+    // A concurrent light-switch press cannot undo a hit on the same trip.
+    if (current.raid?.start === raid.start && current.raid.defeat && !raid.defeat) raid.defeat = current.raid.defeat
+    result.raid = raid
+  }
   return result
 }
 
@@ -40,16 +47,45 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
   const accept = (candidate: unknown) => {
     const next = applyCavePartyState(state, candidate)
     if (next !== state) { state = next; changed(next) }
+    else if (channel === 'cave_party' && state.raid && !state.raid.defeat) {
+      // A losing simultaneous update can still contain the outcome.
+      const other = readRaid((candidate as CavePartyState | null)?.raid, Date.now())
+      if (other?.start === state.raid.start && other.defeat)
+        state = { ...state, raid: { ...state.raid, defeat: other.defeat } }
+    }
+  }
+  function publish(update: Partial<CavePartyState>) {
+    if (state.revision >= Number.MAX_SAFE_INTEGER) return
+    accept({ ...state, ...update, revision: state.revision + 1, actor })
+    send({ event_type: events.set, state })
   }
   return {
     get state() { return state },
     set(on: boolean) {
-      if (state.on === on || state.revision >= Number.MAX_SAFE_INTEGER) return
+      if (state.on === on) return
+      if (channel !== 'cave_party') return publish({ on })
       const now = Date.now()
-      accept({ on, revision: state.revision + 1, actor,
-        startedAt: on && channel === 'cave_party' ? now : undefined,
-        santaStart: channel === 'cave_party' ? santaStartForSwitch(now, state) : undefined })
-      send({ event_type: events.set, state })
+      const resume = state.raid?.pausedMs ?? 0
+      const raid = on && (!state.raid || now - state.raid.start >= RESTORE_MS)
+        ? { start: now } : state.raid && { ...state.raid, pausedMs: undefined }
+      publish({ on, startedAt: on ? now - resume : undefined, raid, santaStart: santaStartForSwitch(now, state) })
+    },
+    tickRaid(now: number) {
+      const raid = state.raid
+      if (channel !== 'cave_party' || !raid) return
+      const age = now - raid.start
+      if (state.on && age >= NEXT_VISIT_MS) return publish({ raid: { start: now } })
+      if (raid.cut || raid.defeat || age < CUT_MS || age >= CUT_MS + 1600) return
+      // Only the thief pauses the playlist. Manual switches retain their normal restart.
+      const pausedMs = state.on && state.startedAt ? Math.max(0, now - state.startedAt) : undefined
+      publish({ on: false, startedAt: undefined, santaStart: santaStartForSwitch(now, state),
+        raid: { ...raid, cut: true, pausedMs } })
+    },
+    defeat(at: number, shark?: number) {
+      if (channel !== 'cave_party' || (shark !== undefined && !state.on)) return
+      const raid = state.raid && at - state.raid.start < RESTORE_MS ? state.raid : { start: at }
+      if (raid.defeat || at < raid.start) return
+      publish({ raid: { ...raid, defeat: { at, shark } } })
     },
     request() { send({ event_type: events.request }) },
     receive(candidate: unknown) {

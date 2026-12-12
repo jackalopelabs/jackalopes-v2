@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { CylinderCollider, RigidBody } from '@react-three/rapier'
 import * as THREE from 'three'
 import { ColoredParts } from './colored-parts'
+import type { Grouch } from './mountain-grouch'
 import { ChristmasPresents } from './ChristmasPresents'
 import { CaveFixtureLight } from './CaveAtmosphere'
 import { caveFloorAt } from './adventure-caves'
@@ -216,14 +217,14 @@ function treeStar() {
   return shape
 }
 
-export function ChristmasRoom({ level }: { level: TerrainLevelDocument }) {
+export function ChristmasRoom({ level, grouch }: { level: TerrainLevelDocument; grouch?: Grouch }) {
   const geometry = useMemo(bedroomDecor, [])
   const star = useMemo(treeStar, [])
   const floor = caveFloorAt(level, treeX, treeZ)
   if (floor === null) return null
   return <group name="christmas-party-room" position={[0, floor, 0]} userData={{ holographicSkip: true }}>
     <Garland geometry={geometry} caveSolid />
-    <ChristmasPresents floor={floor} />
+    <ChristmasPresents grouch={grouch} floor={floor} />
     <RigidBody type="fixed" colliders={false} position={[treeX, 0, treeZ]}>
       <CylinderCollider args={[1.13, 2.02]} position={[0, 1.13, 0]} />
       <CylinderCollider args={[1.45, 1.12]} position={[0, 3.71, 0]} />

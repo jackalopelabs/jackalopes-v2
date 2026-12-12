@@ -1,3 +1,5 @@
+import { MountainGrouch } from './MountainGrouch'
+import { createGrouch } from './mountain-grouch'
 import { SneakySanta } from './SneakySanta'
 import { createSanta } from './sneaky-santa'
 import { CaveLifeguard } from './CaveLifeguard'
@@ -127,6 +129,7 @@ function lakeMaterial() {
 /** A real, walkable Adventure-only cave, reached by the central descending ramp. */
 export function AdventureCaves({ surfaceMaterial, quality = 'low' }: { surfaceMaterial?: THREE.Material; quality?: string }) {
   const level = useMemo(() => loadTerrainLevel(), [])
+  const grouch = useMemo(() => createGrouch(level), [level])
   const santa = useMemo(() => createSanta(level), [level])
   const cave = useMemo(() => createCaveGeometries(level), [level])
   const floorMaterial = useMemo(surveyMaterial, [])
@@ -262,7 +265,8 @@ export function AdventureCaves({ surfaceMaterial, quality = 'low' }: { surfaceMa
     </RigidBody>
     <CaveWaterslide level={level} />
     <CaveLifeguard level={level} />
-    <WaterSharks level={level} santa={santa} />
+    <MountainGrouch grouch={grouch} />
+    <WaterSharks grouch={grouch} level={level} santa={santa} />
     <SneakySanta level={level} santa={santa} />
     <CaveKoi waterLevel={cave.waterLevel} />
     <EverlyCaveRoom level={level} />
@@ -271,8 +275,8 @@ export function AdventureCaves({ surfaceMaterial, quality = 'low' }: { surfaceMa
     <CaveSauna level={level} />
     <CaveRabbitHole level={level} />
     <OutdoorChristmasLights level={level} />
-    <ChristmasRoom level={level} />
-    <CavePartyRoom level={level} santa={santa} shell={[cave.walls, cave.ceiling]} quality={quality} />
+    <ChristmasRoom grouch={grouch} level={level} />
+    <CavePartyRoom grouch={grouch} level={level} santa={santa} shell={[cave.walls, cave.ceiling]} quality={quality} />
 
     <mesh name="cave-lake-water" geometry={cave.water} material={waterMaterial} dispose={null}
       renderOrder={4} userData={{ holographicSkip: true }} raycast={() => {}} />

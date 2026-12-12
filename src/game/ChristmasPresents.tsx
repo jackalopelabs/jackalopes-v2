@@ -1,3 +1,4 @@
+import type { Grouch } from './mountain-grouch'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Html } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
@@ -211,10 +212,11 @@ function Gift({ gift, opened, index, selected }: {
   </group>
 }
 
-export function ChristmasPresents({ floor }: { floor: number }) {
+export function ChristmasPresents({ floor, grouch }: { floor: number; grouch?: Grouch }) {
   const state = useMemo(createPresentState, [])
   const atmosphere = useCaveAtmosphere()
   const press = useMemo(createPartySwitchLatch, [])
+  const [missing, setMissing] = useState(0)
   const wasBusy = useRef(false)
   const [target, setTarget] = useState(-1)
   const anchor = useRef<THREE.Group>(null)
@@ -250,6 +252,15 @@ export function ChristmasPresents({ floor }: { floor: number }) {
     const busy = giftsBusy(atmosphere?.dance)
     if (busy && !wasBusy.current) state.opened.fill(-Infinity)
     wasBusy.current = busy
+    const wall = Date.now()
+    let mask = 0
+    for (let i = 0; i < PRESENTS.length; i++) {
+      if (grouch?.stolen(i, wall)) {
+        mask |= 1 << i
+        state.opened[i] = Infinity
+      } else if (state.opened[i] === Infinity) state.opened[i] = -Infinity
+    }
+    if (missing !== mask) setMissing(mask)
     const nearest = busy ? -1 : closestPresent(window.__localPlayerPosition, floor, state.opened, now)
     const down = !!window.__localPlayerInteract || !!getActiveGamepad()?.buttons[2]?.pressed
     if (press(down, nearest >= 0, document.visibilityState === 'visible')) {
@@ -260,7 +271,7 @@ export function ChristmasPresents({ floor }: { floor: number }) {
   })
 
   return <group name="unwrap-christmas-presents">
-    {PRESENTS.map((gift, i) => <Gift key={gift.toy} gift={gift} index={i} opened={state.opened} selected={target === i} />)}
+    {PRESENTS.map((gift, i) => (missing & (1 << i)) ? null : <Gift key={gift.toy} gift={gift} index={i} opened={state.opened} selected={target === i} />)}
     {target >= 0 && <group ref={anchor}>
       <Html fullscreen calculatePosition={(_object, _camera, size) => [size.width / 2, size.height / 2]}
         zIndexRange={[10, 10]} style={{ pointerEvents: 'none' }}>

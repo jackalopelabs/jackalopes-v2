@@ -1,0 +1,148 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { Html } from '@react-three/drei'
+import * as THREE from 'three'
+import { registerAdventureDestructible } from './adventure-destructibles'
+import { useCaveAtmosphere } from './CaveAtmosphere'
+import { PRESENTS } from './christmas-presents'
+import { grouchModel, stolenBoxes } from './grouch-model'
+import { CLIMB_MS, CUT_MS, GROUCH_ID, HOME_MS, LOOT, RESTORE_MS, lootCount } from './grouch-timing'
+import type { Grouch } from './mountain-grouch'
+
+export function MountainGrouch({ grouch }: { grouch: Grouch }) {
+  const root = useRef<THREE.Group>(null), puppet = useRef<THREE.Group>(null)
+  const head = useRef<THREE.Mesh>(null), tail = useRef<THREE.Mesh>(null)
+  const arms = useRef<THREE.Mesh[]>([]), legs = useRef<THREE.Mesh[]>([])
+  const loot = useRef<THREE.Group[]>([]), cue = useRef<THREE.Group>(null)
+  const burst = useRef<THREE.InstancedMesh>(null)
+  const [notice, setNotice] = useState('')
+  const model = useMemo(grouchModel, []), boxes = useMemo(stolenBoxes, [])
+  const cloth = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .74,
+    emissive: '#36134b', emissiveIntensity: .24 }), [])
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+  const atmosphere = useCaveAtmosphere()
+  const { home } = grouch
+  useEffect(() => () => {
+    Object.values(model).forEach(g => g.dispose())
+    boxes.forEach(({ box, lid }) => { box.dispose(); lid.dispose() })
+    cloth.dispose()
+  }, [boxes, cloth, model])
+  useEffect(() => {
+    const point = new THREE.Vector3()
+    return registerAdventureDestructible(GROUCH_ID, {
+      radius: .88,
+      position() {
+        if (!root.current?.visible || !puppet.current?.visible) return null
+        const raid = grouch.raid
+        if (raid?.defeat && Date.now() - raid.start < RESTORE_MS) return null
+        point.copy(root.current.position)
+        point.y += .96
+        return point
+      },
+      destroy: (at = Date.now()) => grouch.defeat(at),
+    })
+  }, [grouch])
+
+  useFrame(({ camera }, delta) => {
+    if (!root.current || !puppet.current || !head.current || !tail.current || !burst.current) return
+    const now = Date.now(), raid = grouch.raid
+    const active = raid && now - raid.start < RESTORE_MS
+    const hit = active ? raid.defeat : undefined
+    const age = hit ? Math.max(0, now - hit.at) : Infinity
+    const ms = active ? Math.max(0, (hit?.at ?? now) - raid.start) : 0
+    const p = grouch.route(ms)
+    const reduced = atmosphere?.reducedMotion
+    const gulp = hit?.shark !== undefined
+    const u = Math.min(1, age / (gulp ? 510 : 740))
+    const time = now / 1000
+    const nearby = camera.position.z < -105 && (camera.position.y < -5 || camera.position.distanceTo(home) < 16)
+    const message = nearby ? grouch.hint(now) : ''
+    if (message !== notice) setNotice(message)
+    if (cue.current) {
+      cue.current.position.copy(camera.position)
+      cue.current.quaternion.copy(camera.quaternion)
+      cue.current.translateZ(-1)
+    }
+    root.current.visible = !hit || age < 1200
+    if (!root.current.visible) return
+    root.current.position.set(p.x, p.y, p.z)
+    const yaw = root.current.rotation.y
+    root.current.rotation.y += Math.atan2(Math.sin(p.yaw - yaw), Math.cos(p.yaw - yaw)) *
+      (p.riding ? 1 : 1 - Math.exp(-delta * 14))
+    const step = p.idle || reduced ? 0 : Math.sin(time * (p.swimming ? 7 : 14))
+    const reach = Math.max(0, 1 - Math.abs(ms - CUT_MS) / 580)
+    let grab = 0
+    for (const item of LOOT) grab = Math.max(grab, 1 - Math.abs(ms - item.at) / 750)
+    const ridingDown = p.riding && ms < CLIMB_MS
+    const hop = hit && !reduced ? Math.sin(u * Math.PI) : 0
+    const body = puppet.current
+    body.visible = !hit || u < 1
+    body.position.y = .104 * Math.abs(step) + reach * .25 - grab * .165 + (gulp ? .1 * hop + .54 * u : 1.6 * hop)
+    body.rotation.set((p.idle ? 0 : .19) + .46 * grab, reduced || !hit ? 0 : u * Math.PI * 2, step * .08)
+    body.scale.setScalar(hit ? (1 - u * u) : 1)
+    tail.current.rotation.y = reduced ? 0 : .32 * Math.sin(time * 5)
+    head.current.rotation.y = reduced ? 0 : (p.idle ? .43 : .2) * Math.sin(time * 3)
+    head.current.rotation.z = reduced ? 0 : .085 * Math.sin(time * 5)
+    const count = lootCount(raid, now)
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 1 : -1
+      legs.current[i].rotation.x = ridingDown ? -1.4 : step * side * .86
+      arms.current[i].rotation.set(-.3 - side * step * .83 - grab * .95 - reach * 1.98, 0,
+        side * (ridingDown ? 2.2 : p.swimming ? 1.24 : .32))
+    }
+    let stack = 0
+    for (let i = 0; i < LOOT.length; i++) {
+      const parcel = loot.current[i]
+      parcel.visible = i < count
+      if (!parcel.visible) continue
+      const fly = THREE.MathUtils.smoothstep(ms - LOOT[i].at, 0, 520)
+      const stashed = ms >= HOME_MS
+      parcel.scale.setScalar(stashed ? .83 : 1 - .38 * fly)
+      if (stashed) parcel.position.set(-1.36, .02 + stack, .17)
+      else parcel.position.set(0, .45 + (.44 + stack) * fly + 1.05 * Math.sin(fly * Math.PI),
+        .83 - 1.5 * fly)
+      stack += (PRESENTS[LOOT[i].gift].height + .02) * parcel.scale.x
+      parcel.rotation.set(0, i * .42, stashed ? 0 : .045 * Math.cos(time * 4 + i))
+    }
+    const spray = burst.current
+    spray.visible = !!hit && !reduced
+    if (!spray.visible) return
+    const f = age / 1200
+    for (let i = 0; i < spray.count; i++) {
+      const a = i * 2.4, r = f * (1 + i % 5 * .38)
+      dummy.position.set(Math.sin(a) * r, .95 + (5 + i % 6) * f * (1 - f) - f, Math.cos(a) * r)
+      dummy.rotation.set(a, 6 * f, a + 9 * f)
+      dummy.scale.set(.096, .18, .08).multiplyScalar(1 - f * f)
+      dummy.updateMatrix()
+      spray.setMatrixAt(i, dummy.matrix)
+    }
+    spray.instanceMatrix.needsUpdate = true
+  })
+  return <group name="cranks-hideout" userData={{ holographicSkip: true }}>
+    <mesh geometry={model.den} material={cloth} position={[home.x, home.y, home.z - 2.13]} dispose={null} />
+    <group name={GROUCH_ID} ref={root} visible={false}>
+      <group ref={puppet} dispose={null}>
+        <mesh geometry={model.body} material={cloth} />
+        <mesh ref={head} geometry={model.face} material={cloth} position={[0, 1.293, .07]} />
+        <mesh ref={tail} geometry={model.tail} material={cloth} position={[0, .37, -.22]} />
+        {[-1, 1].map((side, i) => <group key={side}>
+          <mesh ref={el => { if (el) arms.current[i] = el }} geometry={model.arm} material={cloth} position={[side * .347, .843, 0]} />
+          <mesh ref={el => { if (el) legs.current[i] = el }} geometry={model.leg} material={cloth} position={[side * .162, .39, 0]} />
+        </group>)}
+        {boxes.map(({ box, lid }, i) => <group key={i} ref={el => { if (el) loot.current[i] = el }} visible={false}>
+          <mesh geometry={box} material={cloth} />
+          <mesh geometry={lid} material={cloth} position={[0, PRESENTS[LOOT[i].gift].height, 0]} />
+        </group>)}
+      </group>
+      <instancedMesh ref={burst} args={[undefined, undefined, 32]} visible={false} frustumCulled={false}>
+        <octahedronGeometry /><meshBasicMaterial color="#ffdf77" toneMapped={false} />
+      </instancedMesh>
+    </group>
+    <group ref={cue}>{notice && <Html fullscreen calculatePosition={(_object, _camera, size) => [size.width / 2, size.height / 2]}
+      style={{ pointerEvents: 'none' }} zIndexRange={[25, 0]}>
+      <div role="status" style={{ position: 'absolute', top: '15%', left: '50%', transform: 'translateX(-50%)',
+        width: 'max-content', maxWidth: '80vw', textAlign: 'center', background: '#251739ed', color: '#fff2cd',
+        border: '2px solid #ffad44', borderRadius: 20, padding: '9px 16px', font: 'bold 15px system-ui' }}>{notice}</div>
+    </Html>}</group>
+  </group>
+}

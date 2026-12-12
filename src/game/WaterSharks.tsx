@@ -1,3 +1,4 @@
+import type { Grouch } from './mountain-grouch'
 import { SharkKisses } from './SharkKisses'
 import type { Santa } from './sneaky-santa'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -13,7 +14,7 @@ import { KISS_PAUSE_MS, SHARK_SPEED, createSharkKissGate, createSharkPeer, type 
 
 type Network = { sendMessage(message: unknown): unknown; on(event: string, fn: (event: unknown) => void): unknown;
   off(event: string, fn: (event: unknown) => void): unknown; isReadyToSend?(): boolean }
-type Props = { level: TerrainLevelDocument; santa?: Santa; network?: Network | false;
+type Props = { level: TerrainLevelDocument; santa?: Santa; grouch?: Grouch; network?: Network | false;
   sample?: () => SharkSwimmer; onKiss?: (shark: number) => void }
 
 /** One shared vertex-coloured mesh: body, fins, eyes, rosy cheeks and smile. */
@@ -59,11 +60,11 @@ function sharkGeometry() {
   return geometry
 }
 
-export function WaterSharks({ level, network, sample, onKiss, santa }: Props) {
+export function WaterSharks({ level, network, sample, onKiss, santa, grouch }: Props) {
   const manager = useRef<Network>()
   const peer = useMemo(() => createSharkPeer(level, `shark-${Date.now()}-${Math.random().toString(36).slice(2)}`, event => {
     if (manager.current?.isReadyToSend?.() !== false) manager.current?.sendMessage({ type: 'game_event', event })
-  }, santa), [level, santa])
+  }, santa, grouch), [level, santa, grouch])
   const homes = useMemo(() => peer.sharks.map(s => ({ ...s })), [peer])
   const displayed = useMemo(() => peer.sharks.map(s => ({ ...s })), [peer])
   const kissGate = useMemo(createSharkKissGate, [peer])
@@ -80,7 +81,7 @@ export function WaterSharks({ level, network, sample, onKiss, santa }: Props) {
   useEffect(() => {
     const respawn = (i: number) => {
       Object.assign(displayed[i], homes[i], { dead: false })
-      Object.assign(peer.sharks[i], homes[i], { dead: false, kissUntil: 0, returnUntil: performance.now() / 1000 + 3 })
+      Object.assign(peer.sharks[i], homes[i], { dead: false, kissUntil: 0, gulpUntil: 0, returnUntil: performance.now() / 1000 + 3 })
       deaths.current[i] = 0
     }
     const unregister = displayed.map((shown, i) => {
@@ -179,9 +180,11 @@ export function WaterSharks({ level, network, sample, onKiss, santa }: Props) {
       mesh.visible = true; mesh.rotation.z = 0
       const remaining = Math.max(0, (state.kissUntil ?? 0) * 1000 - now)
       const nuzzle = Math.sin(Math.PI * Math.min(1, remaining / KISS_PAUSE_MS))
-      mesh.rotation.set(-.22 * nuzzle, shown.heading, .11 * nuzzle, 'YXZ')
-      mesh.position.y += .29 * nuzzle
-      mesh.scale.set(1, 1 + .08 * nuzzle, 1 + .13 * nuzzle)
+      const hit = grouch?.raid?.defeat
+      const gulp = hit?.shark === i ? Math.sin(Math.PI * THREE.MathUtils.clamp((wallTime - hit.at) / 850, 0, 1)) : 0
+      mesh.rotation.set(-.22 * nuzzle - .39 * gulp, shown.heading, .11 * nuzzle + .25 * gulp, 'YXZ')
+      mesh.position.y += .29 * nuzzle + .27 * gulp
+      mesh.scale.set(1 + .32 * gulp, 1 + .08 * nuzzle + .4 * gulp, 1 + .13 * nuzzle)
     }
     if (cue.current) {
       cue.current.position.copy(camera.position)

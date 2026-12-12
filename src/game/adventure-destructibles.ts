@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Vector3 } from 'three'
+import { GROUCH_ID } from './grouch-timing'
 import { SANTA_ID, SANTA_SPIN } from './sneaky-santa'
 import { getGameModeFromUrl } from './game-mode'
 
@@ -67,6 +68,13 @@ export function applyDestroyedAdventureObjectIds(ids: unknown): void {
 /** Permanent objects last for the round; shark deaths retain a one-minute deadline. */
 export function destroyAdventureObject(id: string, killedAt = Date.now()): boolean {
   refreshAdventureDestructions()
+  // Crank's outcome travels with the shared party, never the permanent world replay.
+  if (id === GROUCH_ID) {
+    const target = adventureDestructibles.get(id), now = Date.now()
+    if (!target?.position() || !Number.isSafeInteger(killedAt) || killedAt > now + 1000 || now - killedAt > 3000) return false
+    target.destroy(Math.min(killedAt, now))
+    return true
+  }
   // Santa reacts briefly and stays out of the permanent world replay.
   if (id === SANTA_ID) {
     const santa = adventureDestructibles.get(id), now = Date.now()

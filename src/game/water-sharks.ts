@@ -1,3 +1,5 @@
+import { GROUCH_ID } from './grouch-timing'
+import type { Grouch } from './mountain-grouch'
 import { SANTA_ID, type Santa, type SantaKiss } from './sneaky-santa'
 import { caveFloorAt, caveLayout, caveWaterSurfaceAt } from './adventure-caves'
 import { sampleSwimWater, terrainHeightAt, waterSurfaceAt } from './terrain/water-physics'
@@ -8,7 +10,7 @@ export const SHARK_SPEED = SWIM_SPRINT_SPEED - .4
 export const KISS_PAUSE_MS = 650
 export type SharkPoint = { x: number; y: number; z: number }
 export type SharkSwimmer = SharkPoint & { enabled: boolean; swimming: boolean; riding: boolean; immune: boolean }
-export type Shark = SharkPoint & { id: number; heading: number; homeX: number; homeZ: number; kind: 'cave' | 'surface'; target: string | null; returnUntil?: number; kissUntil?: number; dead?: boolean }
+export type Shark = SharkPoint & { id: number; heading: number; homeX: number; homeZ: number; kind: 'cave' | 'surface'; target: string | null; returnUntil?: number; kissUntil?: number; gulpUntil?: number; dead?: boolean }
 const finitePoint = (p: SharkPoint) => p && [p.x, p.y, p.z].every(Number.isFinite)
 const distance = (a: SharkPoint, b: SharkPoint) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 
@@ -57,12 +59,12 @@ export function sharkCanChase(level: TerrainLevelDocument, shark: Shark, swimmer
 }
 
 /** Bounded, water-contained steering. All movement, including dives, shares one speed budget. */
-export function stepSharks(level: TerrainLevelDocument, sharks: Shark[], swimmers: Map<string, SharkSwimmer>, dt: number, time: number, santa?: SharkSwimmer) {
+export function stepSharks(level: TerrainLevelDocument, sharks: Shark[], swimmers: Map<string, SharkSwimmer>, dt: number, time: number, santa?: SharkSwimmer, thief?: SharkSwimmer) {
   if (!Number.isFinite(dt) || dt <= 0 || dt > .25) return
   dt = Math.min(dt, .05)
   for (const shark of sharks) {
     if (shark.dead) { shark.target = null; continue }
-    if (time < (shark.kissUntil ?? 0)) { shark.target = null; continue }
+    if (time < (shark.kissUntil ?? 0) || time < (shark.gulpUntil ?? 0)) { shark.target = null; continue }
     let nearest: SharkSwimmer | undefined, best = Infinity
     shark.target = null
     for (const [actor, swimmer] of swimmers) {
@@ -70,6 +72,11 @@ export function stepSharks(level: TerrainLevelDocument, sharks: Shark[], swimmer
       if (!sharkCanChase(level, shark, swimmer)) continue
       const d = distance(shark, swimmer)
       if (d < best) { nearest = swimmer; best = d; shark.target = actor }
+    }
+    // The music calls the lake patrol to the thief, even with swimmers nearby.
+    if (thief && shark.kind === 'cave' && sharkCanChase(level, shark, thief)) {
+      nearest = thief
+      shark.target = GROUCH_ID
     }
     // Only an idle lake shark can break patrol for Santa. Players keep priority.
     if (!nearest && santa && shark.kind === 'cave' && time >= (shark.returnUntil ?? 0) && sharkCanChase(level, shark, santa)) {
@@ -142,7 +149,7 @@ type SharkEvent = Presence | Snapshot | Kiss
 const validActor = (actor: unknown): actor is string => typeof actor === 'string' && actor.length > 0 && actor.length < 100
 
 /** Only active visible peers elect a simulator. Each swimmer detects their own kiss. */
-export function createSharkPeer(level: TerrainLevelDocument, actor: string, send: (event: SharkEvent) => void, santa?: Santa) {
+export function createSharkPeer(level: TerrainLevelDocument, actor: string, send: (event: SharkEvent) => void, santa?: Santa, grouch?: Grouch) {
   const sharks = createSharks(level)
   const greet = (shark: Shark, now: number) => {
     shark.kissUntil = (now + KISS_PAUSE_MS) / 1000
@@ -205,7 +212,16 @@ export function createSharkPeer(level: TerrainLevelDocument, actor: string, send
       if (leader !== actor) return
       const guest = santa?.swimmer(wallTime)
       const swimmers = new Map([...peers].filter(([, p]) => now - p.at < 900).map(([id, p]) => [id, p.swimmer]))
-      stepSharks(level, sharks, swimmers, dt, now / 1000, guest)
+      const thief = grouch?.swimmer(wallTime)
+      stepSharks(level, sharks, swimmers, dt, now / 1000, guest, thief)
+      const catcher = thief && sharks.find(s => !s.dead && s.target === GROUCH_ID &&
+        (sharkMouthDistance(s, thief) < .7 || distance(s, thief) < .8))
+      if (catcher) {
+        grouch?.defeat(wallTime, catcher.id)
+        catcher.gulpUntil = now / 1000 + .85
+        catcher.returnUntil = now / 1000 + 3
+        published = -Infinity
+      }
       // Only the elected simulator announces a greeting for Santa.
       const friend = guest && sharks.find(s => !s.dead && s.target === SANTA_ID &&
         (sharkMouthDistance(s, guest) < .9 || distance(s, guest) < .85))
