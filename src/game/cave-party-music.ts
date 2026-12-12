@@ -24,7 +24,7 @@ export function createPartyMusic(url: string) {
   } catch { /* Storage may be disabled. */ }
   let context: AudioContext | undefined
   let buffer: AudioBuffer | undefined
-  let playing: { source: AudioBufferSourceNode; gain: GainNode; startedAt: number; volume: number } | undefined
+  let playing: { source: AudioBufferSourceNode; gain: GainNode; startedAt: number; volume: number; origin: number } | undefined
   let loading = false, retryAt = 0
   const abort = new AbortController()
   const unlock = () => {
@@ -45,7 +45,7 @@ export function createPartyMusic(url: string) {
       loading = false
     }
   }
-  const stop = () => {
+  const stop = (): undefined => {
     if (!playing) return
     const { gain, source } = playing
     playing = undefined
@@ -80,13 +80,18 @@ export function createPartyMusic(url: string) {
         source.loop = true
         source.connect(gain).connect(context.destination)
         source.onended = () => { source.disconnect(); gain.disconnect() }
-        source.start(0, partyMusicOffset(startedAt, Date.now(), buffer.duration))
-        playing = { source, gain, startedAt, volume: 0 }
+        const offset = partyMusicOffset(startedAt, Date.now(), buffer.duration)
+        const when = context.currentTime
+        source.start(when, offset)
+        playing = { source, gain, startedAt, volume: 0, origin: when - offset }
       }
       if (playing.volume !== volume) {
         playing.gain.gain.setTargetAtTime(volume, context.currentTime, .09)
         playing.volume = volume
       }
+      // Follow the actual loop, including browser-specific MP3 padding and output latency.
+      const audible = context.getOutputTimestamp?.().contextTime || context.currentTime
+      return Math.max(0, audible - playing.origin) % buffer.duration
     },
     dispose() {
       stop()

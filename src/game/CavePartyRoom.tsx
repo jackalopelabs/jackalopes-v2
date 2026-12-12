@@ -15,6 +15,8 @@ import { useCaveAtmosphere } from './CaveAtmosphere'
 import { HotTubPartySteam } from './HotTubPartySteam'
 import { createPartyBeamGlow } from './party-beam-glow'
 import { createPartyMusic } from './cave-party-music'
+import { updateDanceClock } from './party-dance'
+import { PartyDanceFloor } from './PartyDanceFloor'
 import partyTrack from '../assets/audio/rockin-around-the-christmas-tree.mp3'
 
 type PartyPeer = ReturnType<typeof useCaveSwitchPeer>
@@ -77,6 +79,11 @@ export function CavePartyRoom({ level, shell, quality, reducedMotion: overrideMo
     update(); preference.addEventListener('change', update)
     return () => preference.removeEventListener('change', update)
   }, [])
+  useFrame(() => {
+    const start = peer.state.on ? peer.state.startedAt ?? localStart : undefined
+    const playhead = music.current?.update(level, window.__localPlayerPosition, start)
+    if (atmosphere) updateDanceClock(atmosphere.dance, Date.now(), start, playhead)
+  }, -3)
   useFrame(({ camera }) => {
     // Fullscreen hints must have an anchor in front of the camera: Html otherwise
     // hides a world-origin anchor behind the player, even with calculatePosition.
@@ -89,7 +96,6 @@ export function CavePartyRoom({ level, shell, quality, reducedMotion: overrideMo
     const inRange = floor !== null && !!globals.__localPlayerPosition && canUsePartySwitch(floor, globals.__localPlayerPosition)
     const down = !!globals.__localPlayerInteract || !!getActiveGamepad()?.buttons[2]?.pressed
     if (latch(down, inRange, document.visibilityState === 'visible')) peer.set(!peer.state.on)
-    music.current?.update(level, globals.__localPlayerPosition, peer.state.on ? peer.state.startedAt ?? localStart : undefined)
     if (inRange !== nearRef.current) { nearRef.current = inRange; setNear(inRange) }
   })
   if (floor === null) return null
@@ -114,13 +120,14 @@ export function CavePartyRoom({ level, shell, quality, reducedMotion: overrideMo
       <div role="status" data-testid="cave-party-prompt" style={{ position: 'absolute', bottom: 124, left: '50%',
         transform: 'translateX(-50%)', whiteSpace: 'nowrap', borderRadius: 12, padding: '10px 16px',
         background: '#17152beb', color: '#e5e0ff', font: '13px system-ui' }}>
-        <strong>PARTY / SLEEP</strong><div>{on ? 'Lights & music OFF' : 'Lights & music ON'} · F / X (□) · Touch Use</div>
+        <strong>PARTY / SLEEP</strong><div>{on ? 'End dance party' : 'Dance with the critters'} · F / X (□) · Touch Use</div>
       </div>
     </Html></group>}
   </group>
 }
 
 function PartyVisuals({ level, shell, quality, on, reducedMotion }: Pick<Props, 'level' | 'shell' | 'quality'> & { on: boolean; reducedMotion: boolean }) {
+  const atmosphere = useCaveAtmosphere()
   const floor = caveFloorAt(level, 0, -187)!
   const root = useRef<THREE.Group>(null), beams = useRef<THREE.InstancedMesh>(null), balloons = useRef<THREE.InstancedMesh>(null)
   const glow = useRef<THREE.InstancedMesh>(null)
@@ -149,10 +156,12 @@ function PartyVisuals({ level, shell, quality, on, reducedMotion }: Pick<Props, 
     // Effects can be seen across the room, but never from another elevation/through the roof.
     const cameraFloor = caveFloorAt(level, camera.position.x, camera.position.z)
     const cameraRoof = caveCeilingAt(level, camera.position.x, camera.position.z)
-    const visible = amount > 0 && camera.position.z < PARTY_FRONT_Z + 6 && cameraFloor !== null && cameraRoof !== null &&
+    const visible = amount > 0 && camera.position.z < PARTY_FRONT_Z + 16 && cameraFloor !== null && cameraRoof !== null &&
       camera.position.y > cameraFloor && camera.position.y < cameraRoof
     if (root.current) root.current.visible = visible
     if (!visible) return
+    const pulse = reducedMotion ? 0 : atmosphere?.dance.pulse ?? 0
+    const beat = reducedMotion ? 0 : atmosphere?.dance.beat ?? 0
     for (const material of animatedMaterials) {
       material.uniforms.time.value = time; material.uniforms.amount.value = amount
     }
@@ -162,12 +171,13 @@ function PartyVisuals({ level, shell, quality, on, reducedMotion }: Pick<Props, 
       const count = budget.beams
       beams.current.count = count
       if (glow.current) glow.current.count = count
-      materials.glow.uniforms.amount.value = amount
-      ;(beams.current.material as THREE.MeshBasicMaterial).opacity = amount * .43
+      materials.glow.uniforms.amount.value = amount * (.85 + .55 * pulse)
+      ;(beams.current.material as THREE.MeshBasicMaterial).opacity = amount * (.38 + .17 * pulse)
       for (let i = 0; i < count; i++) {
         const second = i >= count / 2, fan = i % (count / 2)
         work.from.set(second ? 7 : -7, floor + 5.8, second ? -178 : -190)
-        const angle = (second ? Math.PI : 0) + (fan - (count / 2 - 1) / 2) * .19 + Math.sin(time * .22) * .45
+        const spread = .2 + .04 * Math.cos(beat * Math.PI / 2)
+        const angle = (second ? Math.PI : 0) + (fan - (count / 2 - 1) / 2) * spread + Math.sin(beat * Math.PI / 16) * .45
         work.to.set(work.from.x + Math.sin(angle) * 32, floor + 4 + Math.sin(time * .19 + i * .4) * 2.8,
           work.from.z + Math.cos(angle) * 30)
         work.to.lerpVectors(work.from, work.to, partyBeamFraction(level, work.from, work.to))
@@ -178,7 +188,7 @@ function PartyVisuals({ level, shell, quality, on, reducedMotion }: Pick<Props, 
         work.dummy.scale.set(.012, length, .012); work.dummy.updateMatrix()
         beams.current.setMatrixAt(i, work.dummy.matrix)
         glow.current?.setMatrixAt(i, work.dummy.matrix)
-        work.color.setHSL(i / count + time * .012, .9, .65)
+        work.color.setHSL(i / count + beat / 32, .9, .65)
         beams.current.setColorAt(i, work.color)
         glow.current?.setColorAt(i, work.color)
       }
@@ -203,11 +213,12 @@ function PartyVisuals({ level, shell, quality, on, reducedMotion }: Pick<Props, 
       const light = lights.current[i]
       if (!light) continue
       light.visible = i < budget.lights
-      light.intensity = amount * (i === 0 ? 21 : 16)
-      light.color.setHSL((i * .27 + time * .018 + .58) % 1, .78, .6)
+      light.intensity = amount * (i === 0 ? 21 : 16) * (.9 + .32 * pulse)
+      light.color.setHSL((i * .27 + beat / 32 + .58) % 1, .78, .6)
     }
   })
   return <group ref={root} name="cave-galaxy-party-effects" visible={false}>
+    <PartyDanceFloor floor={floor} reducedMotion={reducedMotion} />
     <mesh name="party-rock-galaxy-projection" geometry={geometry.projection} material={materials.galaxy} dispose={null} raycast={() => {}} />
     <mesh name="party-rainbow-wall-strips" geometry={geometry.accent} material={materials.rgb} dispose={null} />
     <points name="party-dancing-sky-stars" geometry={geometry.stars} material={materials.stars} dispose={null} frustumCulled={false} />

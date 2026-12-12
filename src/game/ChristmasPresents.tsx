@@ -7,6 +7,9 @@ import type { ConnectionManager } from '../network/ConnectionManager'
 import { createPartySwitchLatch } from './cave-party-state'
 import { closestPresent, createPresentState, PRESENTS, REWRAP_MS, UNWRAP_EVENT, type Present } from './christmas-presents'
 import { surpriseToy, wrappedBox } from './present-models'
+import { useCaveAtmosphere } from './CaveAtmosphere'
+import { DANCE_SLOTS, ENTRANCE, giftsBusy } from './party-dance'
+import { danceToy } from './critter-choreography'
 
 const confettiColors = ['#ff5272', '#ffdb48', '#21f7dc', '#fff4d3', '#fa87ff']
 const pieces = 32
@@ -86,7 +89,9 @@ function animateExtraToy(toy: Present['toy'], friend: THREE.Mesh, prop: THREE.Me
 function Gift({ gift, opened, index, selected }: {
   gift: Present; opened: readonly number[]; index: number; selected: boolean
 }) {
+  const atmosphere = useCaveAtmosphere()
   const { x, z, height, toy } = gift
+  const delay = (DANCE_SLOTS[toy] % 6) * .074
   const model = useMemo(() => ({ ...wrappedBox(gift), ...surpriseToy(toy) }), [gift, toy])
   useEffect(() => () => Object.values(model).forEach(part => part?.dispose()), [model])
   const lid = useRef<THREE.Mesh>(null)
@@ -104,8 +109,11 @@ function Gift({ gift, opened, index, selected }: {
   useFrame(({ camera }) => {
     const cap = lid.current, friend = surprise.current, burst = confetti.current
     if (!cap || !friend || !burst) return
-    const elapsed = performance.now() - opened[index]
-    if (elapsed >= REWRAP_MS) {
+    const dance = atmosphere?.dance
+    const party = dance && giftsBusy(dance)
+    const still = reduced.matches || !!atmosphere?.reducedMotion
+    const elapsed = party ? Math.max(0, (dance.entrance - delay) * 1000) : performance.now() - opened[index]
+    if (elapsed >= REWRAP_MS || (party && (still ? !dance.active : elapsed === 0))) {
       if (friend.visible) {
         friend.visible = burst.visible = false
         cap.visible = true
@@ -116,7 +124,6 @@ function Gift({ gift, opened, index, selected }: {
       return
     }
     const t = elapsed / 1000
-    const still = reduced.matches
     const rise = still ? 1 : THREE.MathUtils.smoothstep(t, .09, .65) *
       THREE.MathUtils.smoothstep(REWRAP_MS - elapsed, 320, 950)
     // Reverse the pop on the way back so the lid settles after the toy disappears.
@@ -130,12 +137,14 @@ function Gift({ gift, opened, index, selected }: {
     friend.visible = true
     friend.scale.setScalar(rise)
     friend.position.set(0, height + rise * 1.63, rise * .52)
-    friend.rotation.set(0, Math.atan2(camera.position.x - x, camera.position.z - z), 0)
-    if (accessory.current) {
+    friend.rotation.set(0, Math.atan2(camera.position.x - x, camera.position.z - z), 0, 'XYZ')
+    if (party) {
+      danceToy(gift, friend, accessory.current, camera.position, t, dance, still)
+    } else if (accessory.current) {
       // Keep the props posed on their toys even when reduced motion is enabled.
       animateExtraToy(toy, friend, accessory.current, still ? 0 : t)
     }
-    if (!still) {
+    if (!party && !still) {
       const beat = Math.sin(t * 5)
       switch (toy) {
         case 'duck':
@@ -163,7 +172,7 @@ function Gift({ gift, opened, index, selected }: {
       }
     }
 
-    burst.visible = !still && t < 2.2
+    burst.visible = !still && t < 2.2 && (!party || (dance.active && dance.entrance < ENTRANCE))
     if (!burst.visible) return
     for (let i = 0; i < pieces; i++) {
       const angle = i * 2.4
@@ -204,12 +213,16 @@ function Gift({ gift, opened, index, selected }: {
 
 export function ChristmasPresents({ floor }: { floor: number }) {
   const state = useMemo(createPresentState, [])
+  const atmosphere = useCaveAtmosphere()
   const press = useMemo(createPartySwitchLatch, [])
+  const wasBusy = useRef(false)
   const [target, setTarget] = useState(-1)
   const anchor = useRef<THREE.Group>(null)
   const manager = useRef<ConnectionManager>()
   useEffect(() => {
-    const receive = (event: unknown) => state.receive(event, performance.now())
+    const receive = (event: unknown) => {
+      if (!giftsBusy(atmosphere?.dance)) state.receive(event, performance.now())
+    }
     const bind = () => {
       const next = window.connectionManager as ConnectionManager | undefined
       if (next === manager.current) return
@@ -224,7 +237,7 @@ export function ChristmasPresents({ floor }: { floor: number }) {
       manager.current?.off('game_event', receive)
       manager.current = undefined
     }
-  }, [state])
+  }, [state, atmosphere])
 
   useFrame(({ camera }) => {
     if (anchor.current) {
@@ -234,7 +247,10 @@ export function ChristmasPresents({ floor }: { floor: number }) {
       anchor.current.translateZ(-1)
     }
     const now = performance.now()
-    const nearest = closestPresent(window.__localPlayerPosition, floor, state.opened, now)
+    const busy = giftsBusy(atmosphere?.dance)
+    if (busy && !wasBusy.current) state.opened.fill(-Infinity)
+    wasBusy.current = busy
+    const nearest = busy ? -1 : closestPresent(window.__localPlayerPosition, floor, state.opened, now)
     const down = !!window.__localPlayerInteract || !!getActiveGamepad()?.buttons[2]?.pressed
     if (press(down, nearest >= 0, document.visibilityState === 'visible')) {
       const event = { event_type: UNWRAP_EVENT, gift: nearest, id: `${Date.now()}-${Math.random().toString(36).slice(2)}` }
