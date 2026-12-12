@@ -1,3 +1,4 @@
+import { SANTA_BREACH, SANTA_ID, type Santa, type SantaCatch } from './sneaky-santa'
 import { caveFloorAt, caveLayout, caveWaterSurfaceAt } from './adventure-caves'
 import { sampleSwimWater, terrainHeightAt, waterSurfaceAt } from './terrain/water-physics'
 import { TERRAIN_SEGMENTS, TERRAIN_SIZE, type TerrainLevelDocument } from './terrain/level-document'
@@ -57,7 +58,7 @@ export function sharkCanChase(level: TerrainLevelDocument, shark: Shark, swimmer
 }
 
 /** Bounded, water-contained steering. All movement, including dives, shares one speed budget. */
-export function stepSharks(level: TerrainLevelDocument, sharks: Shark[], swimmers: Map<string, SharkSwimmer>, dt: number, time: number) {
+export function stepSharks(level: TerrainLevelDocument, sharks: Shark[], swimmers: Map<string, SharkSwimmer>, dt: number, time: number, santa?: SharkSwimmer) {
   if (!Number.isFinite(dt) || dt <= 0 || dt > .25) return
   dt = Math.min(dt, .05)
   for (const shark of sharks) {
@@ -69,6 +70,11 @@ export function stepSharks(level: TerrainLevelDocument, sharks: Shark[], swimmer
       if (!sharkCanChase(level, shark, swimmer)) continue
       const d = distance(shark, swimmer)
       if (d < best) { nearest = swimmer; best = d; shark.target = actor }
+    }
+    // Only an idle lake shark can break patrol for Santa. Players keep priority.
+    if (!nearest && santa && shark.kind === 'cave' && time >= (shark.returnUntil ?? 0) && sharkCanChase(level, shark, santa)) {
+      nearest = santa
+      shark.target = SANTA_ID
     }
     const angle = time * .19 + shark.id * 2.7
     const water = sharkHabitat(level, shark.x, shark.z, shark.kind)
@@ -129,13 +135,13 @@ export function createSharkBiteGate() {
 // Cached clients that keep killed sharks dead forever must not own the respawning flock.
 export const SHARK_EVENTS = { peer: 'water_sharks_v3_peer', state: 'water_sharks_v3_state', chomp: 'water_sharks_v3_chomp' } as const
 type Presence = { event_type: typeof SHARK_EVENTS.peer; actor: string; sequence: number; swimmer: SharkSwimmer }
-type Snapshot = { event_type: typeof SHARK_EVENTS.state; actor: string; sequence: number; sharks: (SharkPoint & { heading: number })[] }
+type Snapshot = { event_type: typeof SHARK_EVENTS.state; actor: string; sequence: number; santaCatch?: SantaCatch; sharks: (SharkPoint & { heading: number })[] }
 type Chomp = { event_type: typeof SHARK_EVENTS.chomp; actor: string; sequence: number; shark: number }
 type SharkEvent = Presence | Snapshot | Chomp
 const validActor = (actor: unknown): actor is string => typeof actor === 'string' && actor.length > 0 && actor.length < 100
 
 /** Only active visible peers elect a simulator. Each owner alone decides whether it was caught. */
-export function createSharkPeer(level: TerrainLevelDocument, actor: string, send: (event: SharkEvent) => void) {
+export function createSharkPeer(level: TerrainLevelDocument, actor: string, send: (event: SharkEvent) => void, santa?: Santa) {
   const sharks = createSharks(level)
   const peers = new Map<string, { swimmer: SharkSwimmer; at: number; sequence: number }>()
   const receivedSequence = new Map<string, number>()
@@ -148,7 +154,7 @@ export function createSharkPeer(level: TerrainLevelDocument, actor: string, send
     sharks,
     get leader() { return leader },
     fresh(now: number) { return leader === actor || now - snapshotAt < 650 },
-    receive(value: unknown, now: number): number | null {
+    receive(value: unknown, now: number, wallTime = Date.now()): number | null {
       if (!value || typeof value !== 'object') return null
       const event = value as SharkEvent
       if (!validActor(event.actor) || event.actor === actor || !Number.isSafeInteger(event.sequence) || event.sequence < 1) return null
@@ -169,6 +175,11 @@ export function createSharkPeer(level: TerrainLevelDocument, actor: string, send
         })) return null
         event.sharks.forEach((p, i) => { sharks[i].x = p.x; sharks[i].y = p.y; sharks[i].z = p.z; sharks[i].heading = p.heading! })
         snapshotAt = now
+        const bite = event.santaCatch
+        if (bite && Number.isInteger(bite.shark) && sharks[bite.shark]?.kind === 'cave' && santa?.catchOnce(bite, wallTime)) {
+          const age = Math.max(0, wallTime - bite.at)
+          if (age < 6000) sharks[bite.shark].returnUntil = (now + 6000 - age) / 1000
+        }
       } else if (event.event_type === SHARK_EVENTS.chomp) {
         if (!peers.has(event.actor) || !Number.isInteger(event.shark) || event.shark < 0 || event.shark >= sharks.length) return null
         receivedSequence.set(key, event.sequence)
@@ -180,16 +191,28 @@ export function createSharkPeer(level: TerrainLevelDocument, actor: string, send
       if (receivedSequence.size > 96) receivedSequence.delete(receivedSequence.keys().next().value!)
       return null
     },
-    step(swimmer: SharkSwimmer, now: number, dt: number, visible: boolean) {
+    step(swimmer: SharkSwimmer, now: number, dt: number, visible: boolean, wallTime = Date.now()) {
       if (!visible) { peers.delete(actor); return }
       peers.set(actor, { swimmer: { ...swimmer }, at: now, sequence })
       leader = leaderAt(now)
       if (now - announced > 300) { announced = now; send({ event_type: SHARK_EVENTS.peer, actor, sequence: ++sequence, swimmer: { ...swimmer } }) }
       if (leader !== actor) return
-      stepSharks(level, sharks, new Map([...peers].filter(([, p]) => now - p.at < 900).map(([id, p]) => [id, p.swimmer])), dt, now / 1000)
+      const guest = santa?.swimmer(wallTime)
+      const bite = santa?.catchAt(wallTime)
+      // Face the splash until the breach finishes, then turn back to patrol.
+      const moving = bite && wallTime - bite.at < SANTA_BREACH ? sharks.filter(s => s.id !== bite.shark) : sharks
+      const swimmers = new Map([...peers].filter(([, p]) => now - p.at < 900).map(([id, p]) => [id, p.swimmer]))
+      stepSharks(level, moving, swimmers, dt, now / 1000, guest)
+      // Only the elected simulator decides contact. Never use the player bite gate.
+      const catcher = guest && sharks.find(s => !s.dead && s.target === SANTA_ID &&
+        (sharkMouthDistance(s, guest) < .9 || distance(s, guest) < .85))
+      if (catcher && santa?.catchOnce({ shark: catcher.id, at: wallTime }, wallTime)) {
+        catcher.returnUntil = now / 1000 + 6
+        published = -Infinity
+      }
       if (now - published > 200) {
         published = now
-        send({ event_type: SHARK_EVENTS.state, actor, sequence: ++sequence,
+        send({ event_type: SHARK_EVENTS.state, actor, sequence: ++sequence, santaCatch: santa?.catchAt(wallTime),
           sharks: sharks.map(s => ({ x: s.x, y: s.y, z: s.z, heading: s.heading })) })
       }
     },

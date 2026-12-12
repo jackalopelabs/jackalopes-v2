@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Vector3 } from 'three'
+import { SANTA_ID, SANTA_SPIN } from './sneaky-santa'
 import { getGameModeFromUrl } from './game-mode'
 
 export type AdventureDestructible = {
   position: () => Vector3 | null
   radius: number
-  destroy: () => void
+  destroy: (at?: number) => void
   respawn?: () => void
 }
 
@@ -66,6 +67,13 @@ export function applyDestroyedAdventureObjectIds(ids: unknown): void {
 /** Permanent objects last for the round; shark deaths retain a one-minute deadline. */
 export function destroyAdventureObject(id: string, killedAt = Date.now()): boolean {
   refreshAdventureDestructions()
+  // Santa reacts briefly and stays out of the permanent world replay.
+  if (id === SANTA_ID) {
+    const santa = adventureDestructibles.get(id), now = Date.now()
+    if (!santa?.position() || !Number.isFinite(killedAt) || killedAt > now + 1000 || now - killedAt >= SANTA_SPIN) return false
+    santa.destroy(Math.min(killedAt, now))
+    return true
+  }
   if (!validId(id) || destroyed.has(id) || destroyed.size >= 2048) return false
   const target = adventureDestructibles.get(id)
   if (!target || !target.position()) return false
@@ -92,7 +100,7 @@ export function registerAdventureDestructible(id: string, target: AdventureDestr
         for (const entry of group) { const p = entry.position(); if (p) return p }
         return null
       },
-      destroy: () => { for (const entry of group) entry.destroy() },
+      destroy: at => { for (const entry of group) entry.destroy(at) },
       respawn: () => { for (const entry of group) entry.respawn?.() },
     })
   }

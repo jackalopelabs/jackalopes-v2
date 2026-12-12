@@ -1,3 +1,4 @@
+import { SANTA_BREACH, type Santa } from './sneaky-santa'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
@@ -11,7 +12,7 @@ import { SHARK_BITE_EVENT, SHARK_SPEED, createSharkBiteGate, createSharkPeer, sh
 
 type Network = { sendMessage(message: unknown): unknown; on(event: string, fn: (event: unknown) => void): unknown;
   off(event: string, fn: (event: unknown) => void): unknown; isReadyToSend?(): boolean }
-type Props = { level: TerrainLevelDocument; network?: Network | false;
+type Props = { level: TerrainLevelDocument; santa?: Santa; network?: Network | false;
   sample?: () => SharkSwimmer; onBite?: (shark: number) => void }
 
 /** One shared vertex-coloured mesh: body, fins, eyes, gills and teeth. */
@@ -53,11 +54,11 @@ function sharkGeometry() {
   return geometry
 }
 
-export function WaterSharks({ level, network, sample, onBite }: Props) {
+export function WaterSharks({ level, network, sample, onBite, santa }: Props) {
   const manager = useRef<Network>()
   const peer = useMemo(() => createSharkPeer(level, `shark-${Date.now()}-${Math.random().toString(36).slice(2)}`, event => {
     if (manager.current?.isReadyToSend?.() !== false) manager.current?.sendMessage({ type: 'game_event', event })
-  }), [level])
+  }, santa), [level, santa])
   const homes = useMemo(() => peer.sharks.map(s => ({ ...s })), [peer])
   const displayed = useMemo(() => peer.sharks.map(s => ({ ...s })), [peer])
   const biteGate = useMemo(createSharkBiteGate, [peer])
@@ -151,7 +152,9 @@ export function WaterSharks({ level, network, sample, onBite }: Props) {
       immune: Date.now() < sharkPlayerState.immuneUntil || Date.now() < adventureCombatState.immuneUntil,
     }
     refreshAdventureDestructions()
-    peer.step(source, now, paused ? 0 : delta, visible)
+    const wallTime = Date.now()
+    peer.step(source, now, paused ? 0 : delta, visible, wallTime)
+    const bite = santa?.catchAt(wallTime)
     time.value = now / 1000
     const dt = Math.min(.05, Math.max(0, delta))
     for (let i = 0; i < peer.sharks.length; i++) {
@@ -173,8 +176,13 @@ export function WaterSharks({ level, network, sample, onBite }: Props) {
       }
       mesh.visible = true; mesh.rotation.z = 0
       const chomp = Math.max(0, (chomps.current[i] - now) / 700) || 0
-      mesh.rotation.x = -Math.sin(chomp * Math.PI * 2) * .12
-      mesh.scale.set(1, 1 + Math.sin(chomp * Math.PI) * .14, 1)
+      const breach = bite?.shark === i ? THREE.MathUtils.clamp((wallTime - bite.at) / SANTA_BREACH, 0, 1) : 0
+      const lift = Math.sin(breach * Math.PI)
+      mesh.position.y += lift * 1.18
+      mesh.position.x += Math.sin(shown.heading) * lift * .8
+      mesh.position.z += Math.cos(shown.heading) * lift * .8
+      mesh.rotation.x = -Math.sin(chomp * Math.PI * 2) * .12 - Math.sin(breach * Math.PI * 2) * .29
+      mesh.scale.set(1, 1 + (Math.sin(chomp * Math.PI) + lift) * .14, 1)
     }
     if (cue.current) cue.current.position.set(source.x, source.y + 2.2, source.z)
     if (notice && now > cueUntil.current) setNotice(null)

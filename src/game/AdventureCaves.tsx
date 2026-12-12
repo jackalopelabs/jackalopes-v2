@@ -1,3 +1,5 @@
+import { SneakySanta } from './SneakySanta'
+import { createSanta } from './sneaky-santa'
 import { CaveLifeguard } from './CaveLifeguard'
 import { WaterSharks } from './WaterSharks'
 import { CaveFixtureLight } from './CaveAtmosphere'
@@ -125,6 +127,7 @@ function lakeMaterial() {
 /** A real, walkable Adventure-only cave, reached by the central descending ramp. */
 export function AdventureCaves({ surfaceMaterial, quality = 'low' }: { surfaceMaterial?: THREE.Material; quality?: string }) {
   const level = useMemo(() => loadTerrainLevel(), [])
+  const santa = useMemo(() => createSanta(level), [level])
   const cave = useMemo(() => createCaveGeometries(level), [level])
   const floorMaterial = useMemo(surveyMaterial, [])
   const waterMaterial = useMemo(lakeMaterial, [])
@@ -259,7 +262,8 @@ export function AdventureCaves({ surfaceMaterial, quality = 'low' }: { surfaceMa
     </RigidBody>
     <CaveWaterslide level={level} />
     <CaveLifeguard level={level} />
-    <WaterSharks level={level} />
+    <WaterSharks level={level} santa={santa} />
+    <SneakySanta level={level} santa={santa} />
     <CaveKoi waterLevel={cave.waterLevel} />
     <EverlyCaveRoom level={level} />
     <DaddyCaveRoom level={level} />
