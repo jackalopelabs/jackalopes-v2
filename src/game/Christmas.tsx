@@ -1,7 +1,8 @@
 import { useEffect, useMemo } from 'react'
 import { CylinderCollider, RigidBody } from '@react-three/rapier'
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { ColoredParts } from './colored-parts'
+import { ChristmasPresents } from './ChristmasPresents'
 import { CaveFixtureLight } from './CaveAtmosphere'
 import { caveFloorAt } from './adventure-caves'
 import { CAVE_SAUNA_POSITION } from './cave-sauna'
@@ -17,20 +18,15 @@ const treeZ = -187
 
 // Batch the static decorations by finish. Even a long string uses one draw per finish.
 class Decorations {
-  solid: THREE.BufferGeometry[] = []
-  lit: THREE.BufferGeometry[] = []
+  solid = new ColoredParts()
+  lit = new ColoredParts()
   halos: number[] = []
   colors: number[] = []
   sizes: number[] = []
 
   add(part: THREE.BufferGeometry, color: string, luminous = false) {
-    const tint = new THREE.Color(color)
-    const count = part.getAttribute('position').count
-    const colors = new Float32Array(count * 3)
-    for (let i = 0; i < count; i++) tint.toArray(colors, i * 3)
-    part.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     const batch = luminous ? this.lit : this.solid
-    batch.push(part)
+    batch.add(part, color)
   }
 
   bulb(point: THREE.Vector3, radius: number, color: string) {
@@ -54,16 +50,11 @@ class Decorations {
   }
 
   finish() {
-    function combine(parts: THREE.BufferGeometry[]) {
-      const geometry = mergeGeometries(parts, false)!
-      parts.forEach(part => part.dispose())
-      return geometry
-    }
     const glow = new THREE.BufferGeometry()
     glow.setAttribute('position', new THREE.Float32BufferAttribute(this.halos, 3))
     glow.setAttribute('size', new THREE.Float32BufferAttribute(this.sizes, 1))
     glow.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3))
-    return { solid: combine(this.solid), lit: combine(this.lit), glow }
+    return { solid: this.solid.merge(), lit: this.lit.merge(), glow }
   }
 }
 
@@ -148,18 +139,6 @@ export function OutdoorChristmasLights({ level }: { level: TerrainLevelDocument 
   </group>
 }
 
-function present(decor: Decorations, x: number, z: number, width: number, height: number, wrap: string, ribbon: string) {
-  decor.add(new THREE.BoxGeometry(width, height, width).translate(x, height / 2, z), wrap)
-  decor.add(new THREE.BoxGeometry(width + .03, .12, width + .03).translate(x, height - .06, z), wrap)
-  for (const angle of [0, Math.PI / 2]) {
-    decor.add(new THREE.BoxGeometry(.13, height + .02, width + .05).rotateY(angle).translate(x, height / 2, z), ribbon)
-  }
-  for (const side of [-1, 1]) {
-    decor.add(new THREE.TorusGeometry(.115, .034, 5, 12).scale(1.4, .68, 1)
-      .rotateZ(side * .52).translate(x + side * .13, height + .1, z), ribbon)
-  }
-}
-
 function bedroomDecor() {
   const decor = new Decorations()
   decor.add(new THREE.CylinderGeometry(.37, .48, 2, 10).translate(treeX, 1, treeZ), '#824331')
@@ -203,10 +182,6 @@ function bedroomDecor() {
       }
     }
   })
-  present(decor, -9.75, -185.52, .93, .82, '#e33554', '#ffdf7e')
-  present(decor, -8.74, -185, .73, .53, '#ff92b7', '#fff6ce')
-  present(decor, -7.55, -184.9, 1.03, .75, '#108480', '#ffd85d')
-  present(decor, -6.46, -185.48, .72, .56, '#f3c046', '#d02245')
   // A soft halo over the star's front face.
   decor.halos.push(treeX + .07, 7.83, treeZ + .22)
   decor.colors.push(...new THREE.Color('#ffbc45').toArray())
@@ -248,6 +223,7 @@ export function ChristmasRoom({ level }: { level: TerrainLevelDocument }) {
   if (floor === null) return null
   return <group name="christmas-party-room" position={[0, floor, 0]} userData={{ holographicSkip: true }}>
     <Garland geometry={geometry} caveSolid />
+    <ChristmasPresents floor={floor} />
     <RigidBody type="fixed" colliders={false} position={[treeX, 0, treeZ]}>
       <CylinderCollider args={[1.13, 2.02]} position={[0, 1.13, 0]} />
       <CylinderCollider args={[1.45, 1.12]} position={[0, 3.71, 0]} />
