@@ -11,7 +11,7 @@ const compiled = await build({
   `, resolveDir: process.cwd() },
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
-const { ROCKIN_MS, PLAYLIST_MS, songBeat, createDanceClock, updateDanceClock, giftsBusy, ENTRANCE, danceToy,
+const { ROCKIN_MS, SNOW_MS, TAKEDOWN_MS, PLAYLIST_MS, partyPosition, songBeat, createDanceClock, updateDanceClock, giftsBusy, ENTRANCE, danceToy,
   DANCE_SLOTS, FLOOR_X, FLOOR_Z, PRESENTS, soloAmount } =
   await import('data:text/javascript;base64,' + Buffer.from(compiled.outputFiles[0].contents).toString('base64'))
 
@@ -48,6 +48,47 @@ test('playback, mute, late join and loop use one timeline without relaunching th
   assert.ok(!clock.active && giftsBusy(clock))
   updateDanceClock(clock, clock.lastFrame + 1200)
   assert.equal(giftsBusy(clock), false)
+})
+
+test('Rockin’, Let It Snow and Takedown play in order and wrap at the exact decoded boundaries', () => {
+  const third = ROCKIN_MS + SNOW_MS
+  assert.equal(TAKEDOWN_MS, 181092)
+  assert.equal(PLAYLIST_MS, third + TAKEDOWN_MS)
+  for (const [elapsed, index, id, offset, remaining] of [
+    [0, 0, 'rockin', 0, ROCKIN_MS],
+    [ROCKIN_MS, 1, 'snow', 0, SNOW_MS],
+    [third - 1, 1, 'snow', SNOW_MS - 1, 1],
+    [third, 2, 'takedown', 0, TAKEDOWN_MS],
+    [PLAYLIST_MS - 1, 2, 'takedown', TAKEDOWN_MS - 1, 1],
+    [PLAYLIST_MS, 0, 'rockin', 0, ROCKIN_MS],
+    [PLAYLIST_MS * 2 + third + 62000, 2, 'takedown', 62000, TAKEDOWN_MS - 62000],
+  ]) {
+    const pos = partyPosition(elapsed)
+    assert.deepEqual([pos.index, pos.track.id, pos.offset, pos.remaining], [index, id, offset, remaining])
+  }
+})
+
+test('Takedown follows 140 BPM past the old finale and bows only on the outro', () => {
+  const clock = createDanceClock(), late = createDanceClock(), start = 12345
+  const third = ROCKIN_MS + SNOW_MS
+  for (const [offset, beat] of [[1063, 0], [7063, 14], [61063, 140], [151063, 350], [169063, 392]]) {
+    const ms = third + offset
+    updateDanceClock(clock, start + ms + 60, start, ms / 1000)
+    updateDanceClock(late, start + ms, start)
+    assert.equal(clock.beat, beat)
+    assert.equal(clock.beat, late.beat)
+    assert.equal(clock.pulse, 1)
+    assert.equal(clock.bow, 0)
+    assert.equal(clock.entrance, ENTRANCE)
+  }
+  updateDanceClock(clock, start + third + 177600, start)
+  assert.equal(clock.beat, 404)
+  assert.equal(clock.pulse, 0)
+  assert.ok(clock.bow > .99)
+  updateDanceClock(clock, start + PLAYLIST_MS, start)
+  assert.equal(clock.beat, 0)
+  assert.equal(clock.bow, 0)
+  assert.equal(clock.entrance, ENTRANCE)
 })
 
 const camera = new THREE.Vector3(-6, 3, -167)

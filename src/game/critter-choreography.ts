@@ -52,7 +52,7 @@ export function danceToy(gift: Present, friend: THREE.Mesh, prop: THREE.Mesh | n
   friend.scale.y *= 1 + squash
   friend.scale.x *= 1 - squash * .65
   const facing = Math.atan2(camera.x - x - friend.position.x, camera.z - z - friend.position.z)
-  const bow = b > 286 ? Math.sin((b - 286) * Math.PI / 2) : 0
+  const bow = still ? 0 : clock.bow
   friend.rotation.set(planted * (.12 * lift + .64 * bow), facing + planted * .28 * step + spin,
     planted * rock * (toy === 'pickle' ? .42 : .21) * side, 'YXZ')
   if (!prop) return

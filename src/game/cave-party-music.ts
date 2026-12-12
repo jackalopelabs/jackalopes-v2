@@ -1,4 +1,4 @@
-import { PLAYLIST_MS, ROCKIN_MS } from './party-dance'
+import { PARTY_TRACKS, partyPosition, type PartyTrack } from './party-dance'
 import * as THREE from 'three'
 import { caveAirWeight } from './cave-atmosphere'
 import { PARTY_FRONT_Z, type PartyPoint } from './cave-party-room'
@@ -18,13 +18,13 @@ export function partyMusicOffset(startedAt: number, now: number, duration: numbe
 }
 
 /** Share the game's audio context and load the loop only when someone can hear it. */
-export function createPartyMusic(urls: [string, string]) {
+export function createPartyMusic(urls: Record<PartyTrack, string>) {
   let settings: Volume = { masterVolume: 1, musicVolume: .7, muteAll: false }
   try {
     settings = { ...settings, ...window.__soundManager?.getSettings(), ...JSON.parse(localStorage.getItem('audioSettings') || '{}') }
   } catch { /* Storage may be disabled. */ }
   let context: AudioContext | undefined
-  const tracks = urls.map(url => ({ url, buffer: undefined as AudioBuffer | undefined, loading: false, retryAt: 0 }))
+  const tracks = PARTY_TRACKS.map(({ id }) => ({ url: urls[id], buffer: undefined as AudioBuffer | undefined, loading: false, retryAt: 0 }))
   let playing: { source: AudioBufferSourceNode; gain: GainNode; startedAt: number; volume: number; origin: number; track: number } | undefined
   const abort = new AbortController()
   const unlock = () => {
@@ -70,23 +70,22 @@ export function createPartyMusic(urls: [string, string]) {
       const volume = partyMusicGain(level, player, settings)
       if (!volume) return stop()
       // Resolve the song from the shared party epoch, including on unmute and late join.
-      const position = partyMusicOffset(startedAt, Date.now(), PLAYLIST_MS / 1000)
-      const index = position < ROCKIN_MS / 1000 ? 0 : 1
-      const offset = position - (index ? ROCKIN_MS / 1000 : 0)
-      const remaining = (index ? PLAYLIST_MS : ROCKIN_MS) / 1000 - position
+      const { index, ms, offset, remaining } = partyPosition(Date.now() - startedAt)
       const track = tracks[index]
-      if (remaining < 20) void load(context, tracks[1 - index])
+      if (remaining < 20000) void load(context, tracks[(index + 1) % tracks.length])
       if (playing?.startedAt !== startedAt || playing.track !== index) {
         stop()
         if (!track.buffer) { void load(context, track); return }
+        // Keep at most the current song and its successor decoded.
+        tracks[(index + tracks.length - 1) % tracks.length].buffer = undefined
         const gain = context.createGain(), source = context.createBufferSource()
         gain.gain.value = 0
         source.buffer = track.buffer
         source.connect(gain).connect(context.destination)
         source.onended = () => { source.disconnect(); gain.disconnect() }
         const when = context.currentTime
-        source.start(when, offset, remaining)
-        playing = { source, gain, startedAt, volume: 0, origin: when - position, track: index }
+        source.start(when, offset / 1000, remaining / 1000)
+        playing = { source, gain, startedAt, volume: 0, origin: when - ms / 1000, track: index }
       }
       if (playing.volume !== volume) {
         playing.gain.gain.setTargetAtTime(volume, context.currentTime, .09)

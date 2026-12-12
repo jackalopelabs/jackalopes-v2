@@ -19,6 +19,7 @@ import { createPartyBeamGlow } from './party-beam-glow'
 import { createPartyMusic } from './cave-party-music'
 import { updateDanceClock } from './party-dance'
 import { PartyDanceFloor } from './PartyDanceFloor'
+import takedownTrack from '../assets/audio/takedown.mp3'
 import snowTrack from '../assets/audio/let-it-snow.mp3'
 import partyTrack from '../assets/audio/rockin-around-the-christmas-tree.mp3'
 
@@ -61,7 +62,7 @@ export function CavePartyRoom({ level, santa, grouch, shell, quality, reducedMot
   const latch = useMemo(createPartySwitchLatch, [])
   const music = useRef<ReturnType<typeof createPartyMusic>>()
   useEffect(() => {
-    const player = createPartyMusic([partyTrack, snowTrack])
+    const player = createPartyMusic({ rockin: partyTrack, snow: snowTrack, takedown: takedownTrack })
     music.current = player
     return () => { player.dispose(); music.current = undefined }
   }, [])

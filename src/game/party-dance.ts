@@ -13,7 +13,15 @@ const BARS = [
 const FINAL_HIT = 122660
 export const ROCKIN_MS = 128801
 export const SNOW_MS = 116332
-export const PLAYLIST_MS = ROCKIN_MS + SNOW_MS
+export const TAKEDOWN_MS = 181092
+const TAKEDOWN_START = ROCKIN_MS + SNOW_MS
+export const PLAYLIST_MS = TAKEDOWN_START + TAKEDOWN_MS
+
+// The recorded kick stays at 140 BPM from the first downbeat to the closing hit.
+const TAKEDOWN_FIRST = 1063
+const TAKEDOWN_BEAT_MS = 60000 / 140
+const TAKEDOWN_BEATS = 404
+const TAKEDOWN_LAST = TAKEDOWN_FIRST + TAKEDOWN_BEATS * TAKEDOWN_BEAT_MS
 
 // Four-beat downbeats measured from Dean Martin's recording, through the last accent.
 const SNOW_BARS = [
@@ -25,10 +33,30 @@ const SNOW_BARS = [
   105905, 107730, 109540, 111335, 113150,
 ]
 
+// Audio, dancing and lights all use the same boundaries, including on late joins.
+export const PARTY_TRACKS = [
+  { id: 'rockin', start: 0, end: ROCKIN_MS, first: BARS[0], last: FINAL_HIT + 450 },
+  { id: 'snow', start: ROCKIN_MS, end: TAKEDOWN_START, first: SNOW_BARS[0], last: SNOW_BARS[SNOW_BARS.length - 1] },
+  { id: 'takedown', start: TAKEDOWN_START, end: PLAYLIST_MS, first: TAKEDOWN_FIRST, last: TAKEDOWN_LAST },
+] as const
+export type PartyTrack = typeof PARTY_TRACKS[number]['id']
+
+export function partyPosition(elapsedMs: number) {
+  const ms = Math.max(0, elapsedMs) % PLAYLIST_MS
+  const index = PARTY_TRACKS.findIndex(track => ms < track.end)
+  const track = PARTY_TRACKS[index]
+  return { index, track, ms, offset: ms - track.start, remaining: track.end - ms }
+}
+
 export function songBeat(ms: number) {
-  const snow = ms >= ROCKIN_MS
+  const { track, offset } = partyPosition(ms)
+  return trackBeat(track.id, offset)
+}
+
+function trackBeat(id: PartyTrack, ms: number) {
+  if (id === 'takedown') return Math.min(TAKEDOWN_BEATS, Math.max(0, (ms - TAKEDOWN_FIRST) / TAKEDOWN_BEAT_MS))
+  const snow = id === 'snow'
   const bars = snow ? SNOW_BARS : BARS
-  if (snow) ms -= ROCKIN_MS
   if (ms < bars[0]) return 0
   const last = bars.length - 1
   if (snow && ms >= bars[last]) return 4 * last
@@ -60,7 +88,7 @@ export function giftsBusy(clock?: DanceClock) {
 
 export function createDanceClock() {
   return {
-    active: false, entrance: 0, beat: 0, pulse: 0, lastFrame: 0,
+    active: false, entrance: 0, beat: 0, pulse: 0, bow: 0, lastFrame: 0,
     // One x/z position and solo strength per performer, for the pools of light below them.
     marks: new Float32Array(Object.keys(DANCE_SLOTS).length * 3),
   }
@@ -74,16 +102,17 @@ export function updateDanceClock(clock: DanceClock, now: number, start?: number,
   clock.lastFrame = now
   if (start === undefined) {
     clock.active = false
-    clock.pulse = 0
+    clock.pulse = clock.bow = 0
     clock.entrance = Math.max(0, clock.entrance - delta * 2)
     return
   }
   const elapsed = Math.max(0, now - start)
-  const ms = (playhead === undefined ? elapsed : playhead * 1000) % PLAYLIST_MS
+  const { track, offset } = partyPosition(playhead === undefined ? elapsed : playhead * 1000)
   clock.active = true
   clock.entrance = Math.min(ENTRANCE, elapsed / 1000)
-  clock.beat = songBeat(ms)
-  const inSong = ms < ROCKIN_MS ? ms >= BARS[0] && ms <= FINAL_HIT + 450 :
-    ms - ROCKIN_MS >= SNOW_BARS[0] && ms - ROCKIN_MS <= SNOW_BARS[SNOW_BARS.length - 1]
+  clock.beat = trackBeat(track.id, offset)
+  const inSong = offset >= track.first && offset <= track.last
+  const ending = track.id === 'rockin' ? FINAL_HIT : track.last
+  clock.bow = offset > ending ? Math.sin(Math.PI * (offset - ending) / (track.end - track.start - ending)) : 0
   clock.pulse = inSong ? (.5 + .5 * Math.cos(clock.beat * 2 * Math.PI)) ** 2 : 0
 }
