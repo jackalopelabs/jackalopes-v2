@@ -1,4 +1,5 @@
 import { GROUCH_ID } from './grouch-timing'
+import { stepSharkParty } from './shark-dance'
 import type { Grouch } from './mountain-grouch'
 import { SANTA_ID, type Santa, type SantaKiss } from './sneaky-santa'
 import { caveFloorAt, caveLayout, caveWaterSurfaceAt } from './adventure-caves'
@@ -10,7 +11,7 @@ export const SHARK_SPEED = SWIM_SPRINT_SPEED - .4
 export const KISS_PAUSE_MS = 650
 export type SharkPoint = { x: number; y: number; z: number }
 export type SharkSwimmer = SharkPoint & { enabled: boolean; swimming: boolean; riding: boolean; immune: boolean }
-export type Shark = SharkPoint & { id: number; heading: number; homeX: number; homeZ: number; kind: 'cave' | 'surface'; target: string | null; returnUntil?: number; kissUntil?: number; gulpUntil?: number; dead?: boolean }
+export type Shark = SharkPoint & { id: number; heading: number; homeX: number; homeZ: number; kind: 'cave' | 'surface'; party: number; target: string | null; returnUntil?: number; kissUntil?: number; gulpUntil?: number; dead?: boolean }
 const finitePoint = (p: SharkPoint) => p && [p.x, p.y, p.z].every(Number.isFinite)
 const distance = (a: SharkPoint, b: SharkPoint) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 
@@ -32,7 +33,7 @@ export function createSharks(level: TerrainLevelDocument): Shark[] {
   const sharks: Shark[] = []
   const add = (x: number, z: number, kind: Shark['kind']) => {
     const water = sharkHabitat(level, x, z, kind)
-    if (water) sharks.push({ id: sharks.length, x, y: water.surface - .75, z, heading: 0, homeX: x, homeZ: z, kind, target: null })
+    if (water) sharks.push({ id: sharks.length, x, y: water.surface - .75, z, heading: 0, homeX: x, homeZ: z, kind, party: 0, target: null })
   }
   add(-12, -110, 'cave'); add(12, -110, 'cave')
   add(-12, -132, 'cave'); add(12, -132, 'cave')
@@ -50,7 +51,7 @@ export function createSharks(level: TerrainLevelDocument): Shark[] {
 }
 
 export function sharkCanChase(level: TerrainLevelDocument, shark: Shark, swimmer: SharkSwimmer) {
-  if (shark.dead || !finitePoint(swimmer) || !swimmer.enabled || !swimmer.swimming || swimmer.riding || swimmer.immune) return false
+  if (shark.dead || shark.party > 0 || !finitePoint(swimmer) || !swimmer.enabled || !swimmer.swimming || swimmer.riding || swimmer.immune) return false
   const water = shark.kind === 'cave'
     ? caveWaterSurfaceAt(level, swimmer.x, swimmer.y, swimmer.z, true)
     : sampleSwimWater(level, swimmer.x, swimmer.y, swimmer.z, true)
@@ -63,7 +64,7 @@ export function stepSharks(level: TerrainLevelDocument, sharks: Shark[], swimmer
   if (!Number.isFinite(dt) || dt <= 0 || dt > .25) return
   dt = Math.min(dt, .05)
   for (const shark of sharks) {
-    if (shark.dead) { shark.target = null; continue }
+    if (shark.dead || shark.party > 0) { shark.target = null; continue }
     if (time < (shark.kissUntil ?? 0) || time < (shark.gulpUntil ?? 0)) { shark.target = null; continue }
     let nearest: SharkSwimmer | undefined, best = Infinity
     shark.target = null
@@ -195,7 +196,7 @@ export function createSharkPeer(level: TerrainLevelDocument, actor: string, send
       } else if (event.event_type === SHARK_EVENTS.kiss) {
         if (!peers.has(event.actor) || !Number.isInteger(event.shark) || event.shark < 0 || event.shark >= sharks.length) return null
         receivedSequence.set(key, event.sequence)
-        if (sharks[event.shark].dead) return null
+        if (sharks[event.shark].dead || sharks[event.shark].party > 0) return null
         greet(sharks[event.shark], now)
         return event.shark
       } else return null
@@ -204,8 +205,9 @@ export function createSharkPeer(level: TerrainLevelDocument, actor: string, send
       if (receivedSequence.size > 96) receivedSequence.delete(receivedSequence.keys().next().value!)
       return null
     },
-    step(swimmer: SharkSwimmer, now: number, dt: number, visible: boolean, wallTime = Date.now()) {
+    step(swimmer: SharkSwimmer, now: number, dt: number, visible: boolean, wallTime = Date.now(), party = false) {
       if (!visible) { peers.delete(actor); return }
+      for (const s of sharks) stepSharkParty(s, party, dt, now, wallTime, grouch?.raid)
       peers.set(actor, { swimmer: { ...swimmer }, at: now, sequence })
       leader = leaderAt(now)
       if (now - announced > 300) { announced = now; send({ event_type: SHARK_EVENTS.peer, actor, sequence: ++sequence, swimmer: { ...swimmer } }) }
@@ -236,7 +238,7 @@ export function createSharkPeer(level: TerrainLevelDocument, actor: string, send
       }
     },
     kiss(shark: number, now: number) {
-      if (!sharks[shark] || sharks[shark].dead) return
+      if (!sharks[shark] || sharks[shark].dead || sharks[shark].party > 0) return
       greet(sharks[shark], now)
       send({ event_type: SHARK_EVENTS.kiss, actor, sequence: ++sequence, shark })
     },

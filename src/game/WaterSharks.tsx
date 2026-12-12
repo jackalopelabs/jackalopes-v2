@@ -7,6 +7,9 @@ import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { TerrainLevelDocument } from './terrain/level-document'
+import { caveLayout } from './adventure-caves'
+import { useCaveAtmosphere } from './CaveAtmosphere'
+import { danceShark } from './shark-dance'
 import { lifeguardMotion } from './cave-lifeguard'
 import { adventureCombatState } from './adventure-combat-state'
 import { isAdventureObjectDestroyed, registerAdventureDestructible, refreshAdventureDestructions } from './adventure-destructibles'
@@ -17,8 +20,8 @@ type Network = { sendMessage(message: unknown): unknown; on(event: string, fn: (
 type Props = { level: TerrainLevelDocument; santa?: Santa; grouch?: Grouch; network?: Network | false;
   sample?: () => SharkSwimmer; onKiss?: (shark: number) => void }
 
-/** One shared vertex-coloured mesh: body, fins, eyes, rosy cheeks and smile. */
-function sharkGeometry() {
+type AddPiece = (g: THREE.BufferGeometry, color: string) => void
+function coloredGeometry(build: (add: AddPiece) => void) {
   const pieces: THREE.BufferGeometry[] = []
   const add = (g: THREE.BufferGeometry, color: string) => {
     const geometry = g.index ? g.toNonIndexed() : g
@@ -28,9 +31,16 @@ function sharkGeometry() {
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: geometry.getAttribute('position').count }, () => [c.r, c.g, c.b]).flat(), 3))
     pieces.push(geometry)
   }
+  build(add)
+  const geometry = mergeGeometries(pieces, false)!
+  pieces.forEach(g => g.dispose())
+  return geometry
+}
+
+function sharkGeometry(add: AddPiece) {
   const body = new THREE.SphereGeometry(1, 16, 10); body.scale(.66, .55, 2)
   add(body, '#55acc4')
-  const belly = new THREE.SphereGeometry(1, 14, 7); belly.scale(.58, .27, 1.7); belly.translate(0, -.28, .12)
+  const belly = new THREE.SphereGeometry(1, 18, 10); belly.scale(.58, .29, 1.7); belly.translate(0, -.29, .12)
   add(belly, '#eafff8')
   const triangles = new THREE.BufferGeometry()
   triangles.setAttribute('position', new THREE.Float32BufferAttribute([
@@ -55,12 +65,26 @@ function sharkGeometry() {
     return new THREE.Vector3(x, y, 2 * Math.sqrt(1 - (x / .66) ** 2 - (y / .55) ** 2))
   }))
   add(new THREE.TubeGeometry(smile, 24, .038, 6), '#392339')
-  const geometry = mergeGeometries(pieces, false)!
-  pieces.forEach(g => g.dispose())
-  return geometry
 }
 
+// One draw per headset, with each shark's neon color tinting the white trim.
+function headphones(add: AddPiece) {
+  add(new THREE.TorusGeometry(.66, .09, 8, 24, Math.PI).translate(0, .04, .87), '#292547')
+  add(new THREE.TorusGeometry(.67, .035, 6, 24, Math.PI).translate(0, .04, .96), '#ffffff')
+  for (const side of [-1, 1]) {
+    add(new THREE.CylinderGeometry(.343, .343, .31, 20).rotateZ(Math.PI / 2).translate(side * .658, .025, .87), '#312c58')
+    add(new THREE.TorusGeometry(.26, .055, 6, 20).rotateY(Math.PI / 2).translate(side * .82, .025, .87), '#ffffff')
+    for (let i = -1; i <= 1; i++) {
+      add(new THREE.BoxGeometry(.04, i ? .15 : .29, .047).translate(side * .82, .025, .87 + i * .096), '#ffffff')
+    }
+  }
+}
+
+const trims = ['#ff61c9', '#3bffed', '#ffce42', '#ac8bff']
+
 export function WaterSharks({ level, network, sample, onKiss, santa, grouch }: Props) {
+  const atmosphere = useCaveAtmosphere()
+  const water = caveLayout(level).waterLevel
   const manager = useRef<Network>()
   const peer = useMemo(() => createSharkPeer(level, `shark-${Date.now()}-${Math.random().toString(36).slice(2)}`, event => {
     if (manager.current?.isReadyToSend?.() !== false) manager.current?.sendMessage({ type: 'game_event', event })
@@ -68,10 +92,32 @@ export function WaterSharks({ level, network, sample, onKiss, santa, grouch }: P
   const homes = useMemo(() => peer.sharks.map(s => ({ ...s })), [peer])
   const displayed = useMemo(() => peer.sharks.map(s => ({ ...s })), [peer])
   const kissGate = useMemo(createSharkKissGate, [peer])
-  const geometry = useMemo(sharkGeometry, [])
+  const geometry = useMemo(() => coloredGeometry(sharkGeometry), [])
+  const headset = useMemo(() => coloredGeometry(headphones), [])
+  const phones = useRef<(THREE.Mesh | null)[]>([])
+  const pools = useRef<(THREE.Mesh | null)[]>([])
   const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5,
     metalness: .08, side: THREE.DoubleSide, emissive: '#31556a', emissiveIntensity: .3 }), [])
   const time = useMemo(() => ({ value: 0 }), [])
+  const beat = useMemo(() => ({ value: 0 }), [])
+  const disco = useMemo(() => {
+    const m = material.clone()
+    m.emissive.set('#27748a')
+    m.emissiveIntensity = .72
+    m.onBeforeCompile = shader => {
+      shader.uniforms.sharkBeat = beat
+      shader.vertexShader = 'uniform float sharkBeat;\n' + shader.vertexShader
+      shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float wave = sin(sharkBeat * 3.14159265);
+        transformed.x += wave * .54 * smoothstep(.7, 2.7, -position.z);
+        float fin = smoothstep(.67, 1.89, abs(position.x));
+        transformed.y += fin * (.42 + .74 * wave * sign(position.x));
+        transformed.x -= fin * .32 * wave * wave * sign(position.x);`)
+    }
+    m.customProgramCacheKey = () => 'party-shark-fins-v1'
+    return m
+  }, [material, beat])
+  useEffect(() => () => { disco.dispose(); headset.dispose() }, [disco, headset])
   const meshes = useRef<(THREE.Mesh | null)[]>([])
   const deaths = useRef<number[]>([])
   const cueUntil = useRef(0), [notice, setNotice] = useState<string | null>(null)
@@ -85,18 +131,20 @@ export function WaterSharks({ level, network, sample, onKiss, santa, grouch }: P
       deaths.current[i] = 0
     }
     const unregister = displayed.map((shown, i) => {
-      const id = `water-shark-${shown.id}`, point = new THREE.Vector3()
+      const id = `water-shark-${shown.id}`
       return registerAdventureDestructible(id, {
         radius: 1.65,
         respawn: () => respawn(i),
         position: () => shown.dead || isAdventureObjectDestroyed(id) || !lastFrame.current
-          ? null : point.set(shown.x, shown.y, shown.z),
+          ? null : meshes.current[i]?.position ?? null,
         destroy: () => {
           if (shown.dead) return
           shown.dead = true; peer.sharks[i].dead = true
           deaths.current[i] = performance.now()
           const player = window.__localPlayerPosition
-          if (lastFrame.current && player && point.set(shown.x, shown.y, shown.z).distanceTo(player) < 30) {
+          const mesh = meshes.current[i]
+          if (mesh) mesh.userData.fallFrom = mesh.position.y
+          if (lastFrame.current && player && mesh && mesh.position.distanceTo(player) < 30) {
             cueUntil.current = performance.now() + 2000; setNotice('Shark down!')
           }
         },
@@ -157,8 +205,10 @@ export function WaterSharks({ level, network, sample, onKiss, santa, grouch }: P
     }
     refreshAdventureDestructions()
     const wallTime = Date.now()
-    peer.step(source, now, paused ? 0 : delta, visible, wallTime)
+    const clock = atmosphere?.dance, still = !!atmosphere?.reducedMotion
+    peer.step(source, now, paused ? 0 : delta, visible, wallTime, clock?.active)
     time.value = now / 1000
+    beat.value = still ? 0 : clock?.beat ?? 0
     const dt = Math.min(.05, Math.max(0, delta))
     for (let i = 0; i < peer.sharks.length; i++) {
       const state = peer.sharks[i], shown = displayed[i], mesh = meshes.current[i]
@@ -167,17 +217,34 @@ export function WaterSharks({ level, network, sample, onKiss, santa, grouch }: P
       const dx = state.x - shown.x, dy = state.y - shown.y, dz = state.z - shown.z, length = Math.hypot(dx, dy, dz)
       const amount = length > .00001 ? Math.min(1, SHARK_SPEED * dt / length) : 0
       shown.x += dx * amount; shown.y += dy * amount; shown.z += dz * amount
-      shown.heading = state.heading
-      mesh.position.set(shown.x, shown.y, shown.z)
-      mesh.rotation.y = shown.heading
+      const pool = pools.current[i]
+      if (pool) pool.visible = !shown.dead && state.party > .92
       if (shown.dead) {
         const progress = Math.min(1, (now - (deaths.current[i] ?? now)) / 800)
         mesh.visible = progress < 1
         mesh.rotation.z = progress * Math.PI
-        mesh.position.y -= progress * .7
+        mesh.position.y = (mesh.userData.fallFrom ?? shown.y) - progress * .7
         continue
       }
-      mesh.visible = true; mesh.rotation.z = 0
+      mesh.visible = true
+      const returning = state.party < shown.party
+      shown.party = state.party
+      const gear = phones.current[i]
+      if (gear) {
+        gear.visible = state.party > .6
+        gear.scale.setScalar(THREE.MathUtils.smoothstep(state.party, .6, .8))
+      }
+      mesh.material = state.party >= .8 ? disco : material
+      if (clock && shown.party > 0) {
+        danceShark(mesh, shown, water, clock, still, dt, returning)
+        if (pool?.visible) {
+          pool.position.set(mesh.position.x, water + 3.04, mesh.position.z)
+          pool.scale.setScalar(THREE.MathUtils.smoothstep(state.party, .92, 1) * (still ? 1 : 1 + .18 * clock.pulse))
+        }
+        continue
+      }
+      shown.heading = state.heading
+      mesh.position.set(shown.x, shown.y, shown.z)
       const remaining = Math.max(0, (state.kissUntil ?? 0) * 1000 - now)
       const nuzzle = Math.sin(Math.PI * Math.min(1, remaining / KISS_PAUSE_MS))
       const hit = grouch?.raid?.defeat
@@ -201,8 +268,26 @@ export function WaterSharks({ level, network, sample, onKiss, santa, grouch }: P
     onKiss?.(id)
   })
   return <group name="water-sharks" userData={{ holographicSkip: true }}>
+    {displayed.map((shark, i) => shark.kind === 'cave' && <mesh key={shark.id}
+      ref={el => { pools.current[i] = el }} visible={false} rotation={[-Math.PI / 2, 0, 0]} raycast={() => {}}>
+      <planeGeometry args={[2.9, 2.9]} />
+      <shaderMaterial transparent depthWrite={false} toneMapped={false} uniforms={{ trim: { value: new THREE.Color(trims[i]) } }}
+        vertexShader={`varying vec2 vUv;
+          void main(){vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);}`}
+        fragmentShader={`varying vec2 vUv; uniform vec3 trim;
+          void main(){
+            float r = length(vUv - .5);
+            float rim = 1. - smoothstep(.005,.022,abs(r - .38));
+            gl_FragColor = vec4(trim, .62 * rim + .44 * (1. - smoothstep(.08,.5,r)));
+            #include <colorspace_fragment>
+          }`} />
+    </mesh>)}
     {displayed.map((shark: Shark, i: number) => <mesh key={shark.id} ref={el => { meshes.current[i] = el }}
-      name={`water-shark-${shark.id}`} geometry={geometry} material={material} dispose={null} frustumCulled={false} />)}
+      name={`water-shark-${shark.id}`} geometry={geometry} material={material} dispose={null} frustumCulled={false}>
+      {shark.kind === 'cave' && <mesh ref={el => { phones.current[i] = el }} name="shark-headphones" geometry={headset} visible={false}>
+        <meshBasicMaterial vertexColors toneMapped={false} color={trims[i]} />
+      </mesh>}
+    </mesh>)}
     <SharkKisses sharks={peer.sharks} displayed={displayed} />
     <group ref={cue}>{notice && <Html fullscreen calculatePosition={(_object, _camera, size) => [size.width / 2, size.height / 2]}
       style={{ pointerEvents: 'none' }} zIndexRange={[26, 0]}>

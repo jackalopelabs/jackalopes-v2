@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { build } from 'esbuild'
-const result = await build({ stdin: { contents: `export * from './src/game/water-sharks'; export * from './src/game/terrain/swim-speeds';export * from './src/game/adventure-caves';export * from './src/game/terrain/level-document'`, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', write: false })
+import { Object3D } from 'three'
+const result = await build({ stdin: { contents: `export * from './src/game/shark-dance';export * from './src/game/party-dance';export * from './src/game/water-sharks'; export * from './src/game/terrain/swim-speeds';export * from './src/game/adventure-caves';export * from './src/game/terrain/level-document'`, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', write: false })
 const { SHARK_SPEED, SHARK_EVENTS, SWIM_SPEED, SWIM_SPRINT_SPEED, createSharks, stepSharks, sharkHabitat, sharkCanChase,
-  createSharkKissGate, createSharkPeer, caveLayout, normalizeTerrainLevel } = await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'))
+  createSharkKissGate, createSharkPeer, caveLayout, normalizeTerrainLevel, danceShark, createDanceClock, caveFloorAt, caveCeilingAt, FLOOR_X } = await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'))
 const level = normalizeTerrainLevel(JSON.parse(readFileSync(new URL('./fixtures/adventure-valley.json', import.meta.url))))
 const water = caveLayout(level).waterLevel
 const swimmer = (x = 0, z = -120) => ({ x, y: water - .35, z, enabled: true, swimming: true, riding: false, immune: false })
@@ -156,4 +157,73 @@ test('a follower can get repeated kisses without losing the shared flock on resp
     for (const s of a.sharks.filter(s => s.kind === 'cave')) assert(s.y > water - 1.5)
     assert(Math.hypot(a.sharks[0].x-b.sharks[0].x,a.sharks[0].z-b.sharks[0].z)<1.3)
   }
+})
+
+test('the cave flock breaches the shore, leaves the dance aisle clear and dives back without phantom kisses', () => {
+  const peer = createSharkPeer(level, 'a', () => {})
+  const cave = peer.sharks.filter(s => s.kind === 'cave')
+  const meshes = cave.map(() => new Object3D())
+  const clock = createDanceClock()
+  const gate = createSharkKissGate()
+  gate.reset(-2000)
+  let now = 0
+  const step = active => {
+    now += 25
+    peer.step(swimmer(), now, .025, true, now, active)
+    clock.beat = now / 500
+    for (const s of peer.sharks) {
+      if (s.kind === 'surface') { assert.equal(s.party, 0); continue }
+      assert(sharkHabitat(level, s.x, s.z, s.kind))
+      if (!s.party) continue
+      const mesh = meshes[s.id]
+      const previous = mesh.position.clone()
+      danceShark(mesh, s, water, clock, false, .025, !active)
+      const { x, y, z } = mesh.position
+      const floor = caveFloorAt(level, x, z), roof = caveCeilingAt(level, x, z)
+      assert(floor !== null && roof !== null && y > floor + .45 && y < roof - 1.5)
+      if (previous.z) assert(previous.distanceTo(mesh.position) < 1, 'no teleport on a switch reversal')
+      assert.equal(gate.tryKiss(level, [s], nearMouth(s), now, true), null)
+    }
+  }
+  for (let i = 0; i < 110; i++) step(true)
+  assert(cave.some(s => meshes[s.id].position.y > water + 1))
+  for (let i = 0; i < 24; i++) step(false)
+  for (let i = 0; i < 160; i++) step(true)
+  for (const s of cave) {
+    assert.equal(s.party, 1)
+    const { x, z } = meshes[s.id].position
+    assert(z <= -170 && z > -179 && Math.abs(x - FLOOR_X) > 2.8)
+  }
+  for (let i = 0; i < 160; i++) step(false)
+  assert(cave.every(s => s.party === 0))
+  assert.equal(gate.tryKiss(level, cave, nearMouth(cave[0]), now, true), 0)
+})
+
+test('sharks land on shared beats, hop between them and hold still with reduced motion', () => {
+  const s = createSharks(level)[0], clock = createDanceClock()
+  s.party = 1
+  function pose(beat, still = false) {
+    clock.beat = beat
+    const mesh = new Object3D()
+    danceShark(mesh, { ...s }, water, clock, still, .016, false)
+    mesh.updateMatrix()
+    return mesh
+  }
+  assert(pose(4.5).position.y > pose(4).position.y + .4)
+  assert.deepEqual(pose(1, true).matrix.elements, pose(15.5, true).matrix.elements)
+  assert.notDeepEqual(pose(1).matrix.elements, pose(15.5).matrix.elements)
+})
+
+test('both peers send living cave sharks to the party and keep valid swim snapshots', () => {
+  const events = []
+  const a = createSharkPeer(level, 'a', e => events.push(e)), b = createSharkPeer(level, 'b', () => {})
+  for (const p of [a, b]) p.sharks[1].dead = true
+  for (let now = 0; now < 6000; now += 50) {
+    a.step(swimmer(), now, .05, true, now, true)
+    b.step(swimmer(), now, .05, true, now, true)
+    while (events.length) b.receive(events.shift(), now, now)
+  }
+  assert.equal(b.leader, 'a')
+  assert(b.fresh(6000))
+  for (const p of [a, b]) assert.deepEqual(p.sharks.slice(0, 4).map(s => s.party), [1, 0, 1, 1])
 })

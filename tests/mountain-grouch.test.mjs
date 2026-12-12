@@ -91,10 +91,12 @@ test('restarting music resumes the track and lets a live patrol shark catch only
   assert(peer.state.on)
   assert.equal(peer.state.startedAt, start + 500)
   assert.equal(grouch.raid.start, start)
-  for (let ms = 42000; ms < 60000 && !grouch.raid.defeat; ms += 25) {
+  for (let ms = CUT_MS + 800; ms < 60000 && !grouch.raid.defeat; ms += 25) {
     jump(ms)
     const p = grouch.route(ms)
-    patrol.step({ ...shore, x: p.x, y: p.y + .4, z: p.z, swimming: p.swimming }, ms, .025, true, Date.now())
+    patrol.step({ ...shore, x: p.x, y: p.y + .4, z: p.z, swimming: p.swimming }, ms, .025, true, Date.now(), peer.state.on)
+    if (ms === 40000) assert.deepEqual(patrol.sharks.slice(0, 4).map(s => s.party), [1, 1, 1, 1])
+    if (ms === 45000) assert.deepEqual(patrol.sharks.slice(0, 4).map(s => s.party), [1, 1, 0, 0])
   }
   const hit = grouch.raid.defeat
   assert(hit)
