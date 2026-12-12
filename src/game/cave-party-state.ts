@@ -1,4 +1,5 @@
-import { CUT_MS, NEXT_VISIT_MS, RESTORE_MS, readRaid, type Raid } from './grouch-timing'
+import type { createBedtime } from './bedside-lamps'
+import { DEPART_MS, HOME_MS, CUT_MS, NEXT_VISIT_MS, RESTORE_MS, readRaid, type Raid } from './grouch-timing'
 import { santaStartForSwitch } from './santa-timing'
 
 /** Independent room register. Logical versions avoid client clock skew; actor breaks ties. */
@@ -41,13 +42,17 @@ export type SwitchChannel = 'cave_party' | 'everly_lamp' | 'daddy_lamp'
 
 /** Each switch has its own sequence, so toggling a lamp never overwrites the music or another lamp. */
 export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send: (event: PartyEvent) => void,
-  playerId: () => string | null | undefined, changed: (state: CavePartyState) => void) {
+  playerId: () => string | null | undefined, changed: (state: CavePartyState) => void,
+  bedtime?: ReturnType<typeof createBedtime>) {
   const events = switchEvents(channel)
   let state = { ...INITIAL_CAVE_PARTY, on: channel !== 'cave_party' }
-  const accept = (candidate: unknown) => {
+  const accept = (candidate: unknown, snapshot = false) => {
     const next = applyCavePartyState(state, candidate)
-    if (next !== state) { state = next; changed(next) }
-    else if (channel === 'cave_party' && state.raid && !state.raid.defeat) {
+    if (next !== state) {
+      state = next
+      if (channel !== 'cave_party') bedtime?.update(channel, next, snapshot)
+      changed(next)
+    } else if (channel === 'cave_party' && state.raid && !state.raid.defeat) {
       // A losing simultaneous update can still contain the outcome.
       const other = readRaid((candidate as CavePartyState | null)?.raid, Date.now())
       if (other?.start === state.raid.start && other.defeat)
@@ -71,9 +76,25 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
       publish({ on, startedAt: on ? now - resume : undefined, raid, santaStart: santaStartForSwitch(now, state) })
     },
     tickRaid(now: number) {
+      if (channel !== 'cave_party') return
       const raid = state.raid
-      if (channel !== 'cave_party' || !raid) return
-      const age = now - raid.start
+      const age = raid ? now - raid.start : 0
+      const press = bedtime?.consume()
+      const visit = press && press !== raid?.bedtime ? press :
+        raid?.again && !raid.defeat && age >= HOME_MS ? raid.bedtime : undefined
+      if (visit) {
+        // Never rewind a moving character. If he's leaving with the gifts,
+        // finish the climb and launch again as soon as he reaches his den.
+        if (raid && !raid.defeat && age >= 21000 && age < HOME_MS) {
+          if (age >= 42000) return publish({ raid: { ...raid, bedtime: visit, again: true } })
+        } else {
+          const descending = raid && !raid.defeat && age >= DEPART_MS && age < 21000
+          const start = descending ? raid.start : now - DEPART_MS
+          return publish({ raid: state.on ? { start, bedtime: visit } :
+            { start, bedtime: visit, quiet: true, cut: true, pausedMs: raid?.pausedMs } })
+        }
+      }
+      if (!raid) return
       if (state.on && age >= NEXT_VISIT_MS) return publish({ raid: { start: now } })
       if (raid.cut || raid.defeat || age < CUT_MS || age >= CUT_MS + 1600) return
       // Only the thief pauses the playlist. Manual switches retain their normal restart.
@@ -92,7 +113,7 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
       if (!candidate || typeof candidate !== 'object') return
       const event = candidate as PartyEvent
       if (event.event_type === events.set) accept(event.state)
-      if (event.event_type === events.snapshot && event.target === playerId() && !!event.target) accept(event.state)
+      if (event.event_type === events.snapshot && event.target === playerId() && !!event.target) accept(event.state, true)
       if (event.event_type === events.request && typeof event.player === 'string' &&
         event.player && event.player.length <= 120 && event.player !== playerId()) {
         send({ event_type: events.snapshot, target: event.player, state })

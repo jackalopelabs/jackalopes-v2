@@ -1,5 +1,7 @@
 // One shared clock for the switch, stolen boxes, route and late joiners.
 export const GROUCH_ID = 'mountain-crank'
+// Skip only the idle wait at the den. The leap onto the deck and full ride still play.
+export const DEPART_MS = 3000
 export const CUT_MS = 32_000
 export const CLIMB_MS = 64_000
 export const HOME_MS = 82_000
@@ -11,11 +13,16 @@ export const LOOT = [
   { gift: 11, at: 42_000 },
 ] as const
 
-export type Raid = { start: number; cut?: boolean; pausedMs?: number; defeat?: { at: number; shark?: number } }
+export type Raid = { start: number; bedtime?: string; quiet?: boolean; again?: boolean; cut?: boolean; pausedMs?: number; defeat?: { at: number; shark?: number } }
 
 export function readRaid(raid: Raid | undefined, now: number): Raid | undefined {
   if (!raid || !Number.isSafeInteger(raid.start) || raid.start <= 0 || raid.start > now + 5000) return
   const result: Raid = { start: raid.start }
+  if (typeof raid.bedtime === 'string' && /^\d{1,16}\/\d{1,16}$/.test(raid.bedtime)) {
+    result.bedtime = raid.bedtime
+    if (raid.again === true) result.again = true
+    if (raid.quiet === true) result.quiet = true
+  }
   if (raid.cut === true) result.cut = true
   if (raid.pausedMs !== undefined && Number.isSafeInteger(raid.pausedMs) && raid.pausedMs >= 0 && raid.pausedMs < now)
     result.pausedMs = raid.pausedMs

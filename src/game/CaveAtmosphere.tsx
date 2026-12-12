@@ -4,13 +4,14 @@ import * as THREE from 'three'
 import { loadTerrainLevel, type TerrainLevelDocument } from './terrain/level-document'
 import { caveAirWeight, createCaveFogLayer, createCaveFogOwner, partyLightScale, PARTY_AIR_DENSITY } from './cave-atmosphere'
 import { stepPartyBlend } from './cave-party-state'
+import { createBedtime } from './bedside-lamps'
 import { createDanceClock } from './party-dance'
 
 type Atmosphere = ReturnType<typeof createAtmosphere>
 function createAtmosphere(scene: THREE.Scene) {
   const fog = createCaveFogOwner(scene), layer = createCaveFogLayer(10)
   return { fog, layer, clearPartyFog: () => { layer.fog = null; fog.update() }, on: false, blend: 0, air: 0, nightVision: false,
-    reducedMotion: false, low: true, age: 0, time: 0, dance: createDanceClock() }
+    reducedMotion: false, low: true, age: 0, time: 0, dance: createDanceClock(), bedtime: createBedtime() }
 }
 const CaveAtmosphereContext = createContext<Atmosphere | null>(null)
 export const useCaveAtmosphere = () => useContext(CaveAtmosphereContext)

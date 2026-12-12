@@ -70,7 +70,7 @@ export function MountainGrouch({ grouch }: { grouch: Grouch }) {
     root.current.rotation.y += Math.atan2(Math.sin(p.yaw - yaw), Math.cos(p.yaw - yaw)) *
       (p.riding ? 1 : 1 - Math.exp(-delta * 14))
     const step = p.idle || reduced ? 0 : Math.sin(time * (p.swimming ? 7 : 14))
-    const reach = Math.max(0, 1 - Math.abs(ms - CUT_MS) / 580)
+    const reach = raid?.quiet ? 0 : Math.max(0, 1 - Math.abs(ms - CUT_MS) / 580)
     let grab = 0
     for (const item of LOOT) grab = Math.max(grab, 1 - Math.abs(ms - item.at) / 750)
     const ridingDown = p.riding && ms < CLIMB_MS

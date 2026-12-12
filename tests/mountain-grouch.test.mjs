@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { build } from 'esbuild'
 const result = await build({ stdin: { contents: `
+  export * from './src/game/bedside-lamps'
   export * from './src/game/mountain-grouch'
   export * from './src/game/grouch-timing'
   export * from './src/game/cave-rabbit-hole'
@@ -13,7 +14,7 @@ const result = await build({ stdin: { contents: `
   export * from './src/game/terrain/level-document'
   export * from './src/game/christmas-presents'
 `, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', write: false })
-const { createGrouch, createSpiralWaterslide, createCavePartyPeer, createSharkPeer, normalizeTerrainLevel,
+const { createBedtime, createCaveSwitchPeer, DEPART_MS, createGrouch, createSpiralWaterslide, createCavePartyPeer, createSharkPeer, normalizeTerrainLevel,
   registerAdventureDestructible, destroyAdventureObject, getAdventureDestructionState, caveFloorAt, GROUCH_ID,
   PRESENTS, CUT_MS, LOOT, HOME_MS, RESTORE_MS, NEXT_VISIT_MS, lootCount } = await import('data:text/javascript;base64,' +
     Buffer.from(result.outputFiles[0].text).toString('base64'))
@@ -153,4 +154,139 @@ test('a hit before the switch keeps the music playing', t => {
   jump(54000)
   assert(!grouch.swimmer(Date.now()))
   assert.equal(lootCount(grouch.raid, Date.now()), 0)
+})
+
+function bedroom(id, queue = []) {
+  const bedtime = createBedtime()
+  const peers = ['everly_lamp', 'daddy_lamp', 'cave_party'].map(channel =>
+    createCaveSwitchPeer(channel, id, event => queue.push({ ...event, player: id }), () => id, () => {}, bedtime))
+  const [everly, daddy, party] = peers
+  const grouch = createGrouch(level)
+  grouch.bind(party)
+  return { everly, daddy, party, grouch, peers, receive: event => peers.forEach(peer => peer.receive(event)) }
+}
+
+test('lights out sends Crank from his den down the whole slide, even during cooldown with music off', t => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { everly, daddy, party, grouch } = bedroom('solo')
+  daddy.set(false)
+  party.tickRaid(now)
+  assert.equal(grouch.raid, undefined)
+  everly.set(false)
+  party.tickRaid(now)
+  assert.equal(now - grouch.raid.start, DEPART_MS)
+  assert.equal(party.state.on, false)
+  assert.match(grouch.hint(now), /spiral slide/)
+  const slide = createSpiralWaterslide(level)
+  let last = grouch.route(DEPART_MS)
+  assert.deepEqual(last, grouch.route(0))
+  for (let ms = DEPART_MS + 25; ms <= LOOT[0].at; ms += 25) {
+    const pos = grouch.route(ms)
+    assert(Math.hypot(pos.x - last.x, pos.y - last.y, pos.z - last.z) < .4, 'jump at ' + ms)
+    if (ms >= 4000 && ms <= 20000) {
+      const point = slide.curve.getPointAt((ms - 4000) / 16000)
+      assert(pos.riding)
+      assert(Math.hypot(pos.x - point.x, pos.y - point.y, pos.z - point.z) < .001)
+    }
+    assert(pos.x > -16, 'skip the switch when the room is quiet')
+    last = pos
+  }
+  now += LOOT[0].at - DEPART_MS + 100
+  assert(grouch.stolen(LOOT[0].gift, now))
+  grouch.defeat(now)
+  const hit = grouch.raid
+  now += 1500
+  party.tickRaid(now)
+  assert.equal(grouch.raid, hit, 'staying dark does not respawn him')
+  daddy.set(true)
+  party.tickRaid(now)
+  assert.equal(grouch.raid, hit)
+  daddy.set(false)
+  party.tickRaid(now)
+  assert(!grouch.raid.defeat)
+  assert.equal(grouch.raid.start, now - DEPART_MS)
+  party.set(true)
+  now += CUT_MS - DEPART_MS
+  party.tickRaid(now)
+  assert(party.state.on, 'the newly started music can call the sharks')
+})
+
+test('lights out during music skips only the wait at the den and still visits the switch', t => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { everly, daddy, party, grouch } = bedroom('music')
+  party.set(true)
+  assert.equal(grouch.raid.start, now)
+  everly.set(false)
+  daddy.set(false)
+  party.tickRaid(now)
+  assert.equal(now - grouch.raid.start, DEPART_MS)
+  assert.deepEqual(grouch.route(DEPART_MS), grouch.route(0))
+  assert(grouch.route(DEPART_MS + 1000).riding)
+  assert(party.state.on)
+  now += CUT_MS - DEPART_MS
+  party.tickRaid(now)
+  assert(!party.state.on)
+  assert(grouch.raid.cut)
+})
+
+test('two players switching off separate lamps, echoes and a late join produce a single synchronized visit', () => {
+  const queue = [], a = bedroom('a', queue), b = bedroom('b', queue)
+  const relay = (...clients) => {
+    while (queue.length) {
+      const event = queue.shift()
+      for (const c of clients) c.receive(event)
+    }
+  }
+  const now = Date.now()
+  a.everly.set(false)
+  b.daddy.set(false)
+  relay(a, b)
+  a.party.tickRaid(now)
+  b.party.tickRaid(now + 50)
+  relay(a, b)
+  assert.deepEqual(a.party.state, b.party.state)
+  assert.equal(a.grouch.raid.bedtime, '1/1')
+  const first = a.grouch.raid
+  const late = bedroom('late', queue)
+  for (const peer of late.peers) peer.request()
+  relay(a, b, late)
+  for (const c of [a, b, late]) {
+    c.party.tickRaid(now + 5000)
+    assert.deepEqual(c.grouch.raid, first)
+    assert(!c.everly.state.on && !c.daddy.state.on)
+  }
+  assert.equal(queue.length, 0)
+  late.everly.set(true)
+  late.everly.set(false)
+  late.party.tickRaid(now + 6000)
+  queue.reverse()
+  relay(a, b, late)
+  a.party.tickRaid(now + 6500)
+  assert.deepEqual(a.grouch.raid, late.grouch.raid)
+  assert.equal(a.grouch.raid.bedtime, '3/1')
+  assert.equal(a.grouch.raid.start, first.start, 'a second press cannot rewind a ride')
+  assert.equal(queue.length, 0)
+})
+
+test('lights out during escape lets Crank climb to the den before he rides down again', t => {
+  const { everly, daddy, party, grouch } = bedroom('return')
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  party.set(true)
+  const start = grouch.raid.start
+  everly.set(false)
+  daddy.set(false)
+  now = start + 70000
+  party.tickRaid(now)
+  assert.equal(grouch.raid.start, start)
+  assert(grouch.raid.again)
+  assert.equal(lootCount(grouch.raid, start + 70000), 3)
+  now = start + HOME_MS
+  party.tickRaid(now)
+  assert.equal(grouch.raid.start, start + HOME_MS - DEPART_MS)
+  assert.equal(grouch.raid.again, undefined)
+  assert.deepEqual(grouch.route(DEPART_MS), grouch.route(HOME_MS))
+  assert(grouch.route(DEPART_MS + 1000).riding)
 })

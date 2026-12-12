@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { useCaveAtmosphere } from './CaveAtmosphere'
 import { createCaveSwitchPeer, type SwitchChannel } from './cave-party-state'
 
 export type PartyNetwork = {
@@ -9,10 +10,11 @@ export type PartyNetwork = {
 }
 
 export function useCaveSwitchPeer(channel: SwitchChannel, setOn: (on: boolean) => void, network?: PartyNetwork | false) {
+  const bedtime = useCaveAtmosphere()?.bedtime
   const manager = useRef<PartyNetwork | undefined>()
   const peer = useMemo(() => createCaveSwitchPeer(channel, channel + '-' + Date.now() + '-' + Math.random().toString(36).slice(2),
     event => manager.current?.sendMessage({ type: 'game_event', event }),
-    () => manager.current?.getPlayerId(), state => setOn(state.on)), [channel, setOn])
+    () => manager.current?.getPlayerId(), state => setOn(state.on), bedtime), [channel, setOn, bedtime])
   useEffect(() => {
     if (network === false) return
     let retries: ReturnType<typeof setTimeout>[] = []

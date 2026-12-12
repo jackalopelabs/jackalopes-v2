@@ -3,7 +3,7 @@ import { createSpiralWaterslide } from './cave-rabbit-hole'
 import { terrainHeightAt } from './terrain/water-physics'
 import { PARTY_SWITCH } from './cave-party-room'
 import { PRESENTS } from './christmas-presents'
-import { CLIMB_MS, CUT_MS, HOME_MS, LOOT, RESTORE_MS, lootCount } from './grouch-timing'
+import { DEPART_MS, CLIMB_MS, CUT_MS, HOME_MS, LOOT, RESTORE_MS, lootCount } from './grouch-timing'
 import type { TerrainLevelDocument } from './terrain/level-document'
 import type { createCavePartyPeer } from './cave-party-state'
 import type { SharkSwimmer } from './water-sharks'
@@ -12,14 +12,25 @@ const [first, second, third] = LOOT.map(({ gift }) => PRESENTS[gift])
 const switchX = PARTY_SWITCH.x + .55, switchZ = PARTY_SWITCH.z + .67
 // Seconds, x, z. Cross the dance aisle, reach over each box, then take
 // a victory lap through the lake before doubling back past the sauna.
-const trip = [
-  [21, 4.9, -188.4], [23.4, 4.9, -175.9], [27.8, -18, -175.9],
-  [30.5, switchX, switchZ], [32.75, switchX, switchZ],
+const theftAndEscape = [
   [35, first.x - .84, first.z], [36.25, first.x - .84, first.z],
   [38, second.x, second.z + .84], [39.25, second.x, second.z + .84],
   [41, third.x, third.z + .84], [42.35, third.x, third.z + .84],
   [44.6, 0, -168], [48, 3, -151], [51, 9, -141], [54, 9, -141],
   [57.5, 3, -153], [60.4, 4.9, -171], [63, 4.9, -188.4],
+]
+
+const landingPath = [[21, 4.9, -188.4], [23.4, 4.9, -175.9]]
+const trip = [
+  ...landingPath, [27.8, -18, -175.9],
+  [30.5, switchX, switchZ], [32.75, switchX, switchZ],
+  ...theftAndEscape,
+]
+// With the music already off, sneak from the dance aisle to the first
+// parcel. Rejoin the regular route for the theft, lake and return climb.
+const quietTrip = [
+  ...landingPath, [30, -14.9, -177.8],
+  ...theftAndEscape,
 ]
 
 export type Grouch = ReturnType<typeof createGrouch>
@@ -36,7 +47,7 @@ export function createGrouch(level: TerrainLevelDocument) {
     const up = ms >= CLIMB_MS - 1000
     const t = ms / 1000
     if (ms < 4000 || ms >= HOME_MS - 1000) {
-      const f = Math.min(1, Math.max(0, up ? 82 - t : t - 3))
+      const f = Math.min(1, Math.max(0, up ? 82 - t : t - DEPART_MS / 1000))
       const p = home.clone().lerp(slide.start, f)
       p.y += 4 * f * (1 - f)
       return { x: p.x, y: p.y, z: p.z, yaw: f ? (up ? -1.75 : 1.39) : .52,
@@ -52,8 +63,9 @@ export function createGrouch(level: TerrainLevelDocument) {
       return { x: p.x + dx * jump, z: p.z + dz * jump, yaw, idle: false, swimming: false, riding: true,
         y: p.y + (landing - p.y) * jump + 7.6 * jump * (1 - jump) }
     }
-    const i = trip.findIndex(([time]) => time > t)
-    const [a, x0, z0] = trip[i - 1], [b, x1, z1] = trip[i]
+    const path = peer?.state.raid?.quiet ? quietTrip : trip
+    const i = path.findIndex(([time]) => time > t)
+    const [a, x0, z0] = path[i - 1], [b, x1, z1] = path[i]
     const f = (t - a) / (b - a)
     const x = x0 + (x1 - x0) * f, z = z0 + (z1 - z0) * f
     const floor = caveFloorAt(level, x, z)!
@@ -86,7 +98,11 @@ export function createGrouch(level: TerrainLevelDocument) {
       if (age >= RESTORE_MS) return ''
       if (raid.defeat) return now - raid.defeat.at > 3800 ? '' : raid.defeat.shark === undefined
         ? '💥 You stopped Crank! Presents safe!' : '🦈 GULP! The sharks saved Christmas!'
-      if (age >= 17000 && age < 22500) return '🦝 Crank is coming down the slide!'
+      if (raid.bedtime && age < 20000) return '🤫 Lights out! Crank is coming down the spiral slide!'
+      if (raid.bedtime && age < 23500) return '🦝 There he is! By the hot tub!'
+      if (raid.again && age >= 60000 && age < HOME_MS) return '🦝 Crank is climbing up for another ride!'
+      if (age >= 17000 && age < 21000) return '🦝 Crank is coming down the slide!'
+      if (raid.quiet && age < 36000) return '🦝 He’s sneaking up on the presents!'
       if (age >= 26000 && age < CUT_MS) return '🦝 Crank is after the music switch!'
       if (age >= 36000 && age < 44000) return '🎁 Crank stole ' + lootCount(raid, now) + ' of 3 presents!'
       if (age >= CUT_MS && age < 57000 && !peer?.state.on) return '🎵 Turn the music back on to call the sharks!'
