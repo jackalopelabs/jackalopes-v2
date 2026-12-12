@@ -272,7 +272,7 @@ export function AdventureCaves({ surfaceMaterial, quality = 'low' }: { surfaceMa
     <CaveRabbitHole level={level} />
     <OutdoorChristmasLights level={level} />
     <ChristmasRoom level={level} />
-    <CavePartyRoom level={level} shell={[cave.walls, cave.ceiling]} quality={quality} />
+    <CavePartyRoom level={level} santa={santa} shell={[cave.walls, cave.ceiling]} quality={quality} />
 
     <mesh name="cave-lake-water" geometry={cave.water} material={waterMaterial} dispose={null}
       renderOrder={4} userData={{ holographicSkip: true }} raycast={() => {}} />

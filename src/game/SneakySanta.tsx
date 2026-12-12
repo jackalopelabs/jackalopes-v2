@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { registerAdventureDestructible } from './adventure-destructibles'
-import { SANTA_ID, SANTA_SPIN, santaRoute, type Santa } from './sneaky-santa'
+import { useCaveAtmosphere } from './CaveAtmosphere'
+import { createSpiralWaterslide } from './cave-rabbit-hole'
+import { SANTA_ID, SANTA_SPIN, type Santa } from './sneaky-santa'
 import { santaModel } from './santa-model'
 import type { TerrainLevelDocument } from './terrain/level-document'
 
@@ -10,6 +12,8 @@ const flakes = 28
 const turn = Math.PI * 2
 
 export function SneakySanta({ level, santa }: { level: TerrainLevelDocument; santa: Santa }) {
+  const atmosphere = useCaveAtmosphere()
+  const wasRiding = useRef(false)
   const root = useRef<THREE.Group>(null), body = useRef<THREE.Group>(null)
   const head = useRef<THREE.Mesh>(null), hat = useRef<THREE.Mesh>(null)
   const arms = useRef<THREE.Mesh[]>([]), legs = useRef<THREE.Mesh[]>([])
@@ -44,33 +48,52 @@ export function SneakySanta({ level, santa }: { level: TerrainLevelDocument; san
     if (!root.current || !body.current || !head.current || !hat.current || !spray.current || !shadow.current || !worn.current) return
     const now = Date.now(), bite = santa.catchAt(now)
     const elapsed = Math.max(0, now - (bite?.at ?? santa.taggedAt)) / 1000
-    const p = santaRoute(level, bite?.at ?? now)
+    const p = santa.route(bite?.at ?? now)
+    if (wasRiding.current && p.t >= 0 && p.t < .25) {
+      const { end } = createSpiralWaterslide(level)
+      window.dispatchEvent(new CustomEvent('jackalopes:slide-splash', { detail: { position: end.toArray() } }))
+    }
+    wasRiding.current = p.riding
     root.current.visible = !bite || elapsed < 5
     if (!root.current.visible) return
     root.current.position.set(p.x, p.y, p.z)
     // Ease the shortest way around each corner, independently of the startled spin.
     const yaw = root.current.rotation.y
-    root.current.rotation.y += Math.atan2(Math.sin(p.yaw - yaw), Math.cos(p.yaw - yaw)) * (1 - Math.exp(-12 * dt))
+    if (p.riding) root.current.rotation.y = p.yaw
+    else root.current.rotation.y += Math.atan2(Math.sin(p.yaw - yaw), Math.cos(p.yaw - yaw)) * (1 - Math.exp(-12 * dt))
     const spin = bite ? 0 : THREE.MathUtils.smoothstep(elapsed * 1000, 0, SANTA_SPIN * .8)
     const hop = Math.sin(spin * Math.PI)
     const stride = Math.sin(p.t * (p.swimming ? 6 : 11))
-    const step = p.paused ? 0 : stride
-    const bob = p.swimming ? .08 * stride : .12 * Math.abs(step)
+    const seat = 1 - THREE.MathUtils.smoothstep(p.t, 0, .72)
+    const wave = 1 - THREE.MathUtils.smoothstep(p.t, .56, 1)
+    const step = p.paused || p.dancing || p.t < 1 ? 0 : stride
+    // Use the same playhead as the critters, including the song's pauses.
+    const beat = p.dancing && !atmosphere?.reducedMotion ? atmosphere?.dance.beat ?? 0 : 0
+    const rock = Math.sin(beat * Math.PI), sideStep = Math.sin(beat * Math.PI / 2)
+    const disco = beat % 16 >= 8
+    const twirl = turn * THREE.MathUtils.smoothstep(beat % 16, 14, 16)
+    const bounce = 4 * (beat % 1) * (1 - beat % 1)
+    const bob = p.dancing ? bounce * (disco ? .36 : .2) : p.swimming ? .08 * stride : .12 * Math.abs(step)
+    if (p.dancing) root.current.position.x += .36 * sideStep
     const gulp = bite ? THREE.MathUtils.smoothstep(elapsed, 0, .38) : 0
     worn.current.visible = !bite
-    shadow.current.visible = p.z <= -170
+    shadow.current.visible = p.t >= 1 && p.z <= -170
     shadow.current.scale.setScalar(1 - .37 * hop)
     const puppet = body.current
     puppet.visible = gulp < .82
     puppet.scale.setScalar(1 - gulp)
     puppet.position.y = bob + hop * 1.16 + gulp * .94
-    puppet.rotation.set(p.paused ? .04 : .13, turn * 2 * spin, .075 * step + .37 * hop, 'YXZ')
-    head.current.rotation.y = p.paused ? .91 * Math.sin(p.t * 4) : -.28 * Math.sin(p.t * 2.6)
-    head.current.rotation.z = .1 * Math.sin(p.t * 5)
+    const tilt = p.dancing ? .16 * bounce : p.paused ? .04 : .13 - .16 * seat
+    puppet.rotation.set(tilt, turn * 2 * spin + twirl + .3 * sideStep, .075 * step + .37 * hop + .22 * rock, 'YXZ')
+    head.current.rotation.y = p.dancing ? -.38 * sideStep : p.paused ? .91 * Math.sin(p.t * 4) : -.28 * Math.sin(p.t * 2.6)
+    head.current.rotation.z = p.dancing ? .13 * rock : .1 * Math.sin(p.t * 5)
     for (let i = 0; i < 2; i++) {
       const side = i ? 1 : -1
-      legs.current[i].rotation.x = side * step * .87
-      arms.current[i].rotation.set(-side * step * .84 - .46, 0, side * (.26 + 1.86 * hop + (p.swimming ? 1 : 0)))
+      const kick = p.dancing ? Math.max(0, side * rock) * (disco ? 1.25 : .72) : 0
+      legs.current[i].rotation.x = side * step * .87 - kick - seat * (1.65 + side * .19 * stride)
+      const raise = p.dancing ? 1.2 + (disco ? .86 * side * rock : .73 * bounce) :
+        .26 + (p.swimming ? 1 : 0) + wave * (2.44 + side * .14 * stride)
+      arms.current[i].rotation.set(-side * step * .84 - .46, 0, side * (raise + hop * (1.86 - wave * 1.8)))
     }
     const cap = hat.current
     cap.visible = !!bite

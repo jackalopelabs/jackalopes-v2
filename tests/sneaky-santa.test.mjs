@@ -6,12 +6,17 @@ import { Vector3 } from 'three'
 
 const result = await build({ stdin: { contents: `
   export * from './src/game/sneaky-santa'
+  export * from './src/game/cave-rabbit-hole'
+  export * from './src/game/cave-party-state'
+  export * from './src/game/santa-timing'
+  export * from './src/game/party-dance'
   export * from './src/game/water-sharks'
   export * from './src/game/adventure-destructibles'
   export * from './src/game/adventure-caves'
   export * from './src/game/terrain/level-document'
 `, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', write: false })
-const { SANTA_ID, SANTA_LAP, SANTA_SPIN, SANTA_BREACH, createSanta, santaRoute, caveFloorAt, caveLayout, createSharkPeer,
+const { SANTA_RIDE, SANTA_ARRIVAL, createSpiralWaterslide, FLOOR_X, FLOOR_Z, santaStartForSwitch, applyCavePartyState, INITIAL_CAVE_PARTY,
+  SANTA_ID, SANTA_LAP, SANTA_SPIN, SANTA_BREACH, createSanta, santaRoute, caveFloorAt, caveLayout, createSharkPeer,
   normalizeTerrainLevel, registerAdventureDestructible, destroyAdventureObject, getAdventureDestructionState,
   applyDestroyedAdventureObjectIds, isAdventureObjectDestroyed } = await import('data:text/javascript;base64,' +
     Buffer.from(result.outputFiles[0].text).toString('base64'))
@@ -19,19 +24,68 @@ const level = normalizeTerrainLevel(JSON.parse(readFileSync(new URL('./fixtures/
 const water = caveLayout(level).waterLevel
 const shore = { x: 0, y: water + 4, z: -170, enabled: true, swimming: false, riding: false, immune: false }
 
-test('Santa stays on the floor or afloat and only swims on alternate laps', () => {
-  let last, wet = 0
-  for (let ms = 0; ms <= 2 * SANTA_LAP; ms += 25) {
-    const p = santaRoute(level, ms)
-    const ground = caveFloorAt(level, p.x, p.z)
-    assert.notEqual(ground, null)
-    assert.equal(p.y, Math.max(ground, water - 1))
-    if (last) assert(Math.hypot(p.x - last.x, p.z - last.z) < .16)
-    if (ms < SANTA_LAP) assert(ground > water)
-    if (p.swimming) wet++
-    last = p
+test('every trip follows the real spiral from boarding deck to dry landing, then the floor and lake', () => {
+  const slide = createSpiralWaterslide(level)
+  for (let lap = 0; lap < 2; lap++) {
+    let last, wet = 0
+    for (let ms = 0; ms < SANTA_LAP; ms += 25) {
+      const p = santaRoute(level, lap * SANTA_LAP + ms)
+      if (last) assert(Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z) < .35)
+      last = p
+      if (ms < SANTA_RIDE) {
+        const track = slide.curve.getPointAt(ms / SANTA_RIDE)
+        assert(p.riding && !p.swimming)
+        assert.equal(p.x, track.x)
+        assert.equal(p.z, track.z)
+        assert(Math.abs(p.y - track.y) < .35)
+      } else if (ms < SANTA_RIDE + 1000) {
+        assert(!p.riding)
+        if (ms === SANTA_RIDE + 500) assert(p.y > slide.end.y + 1.3)
+      } else {
+        const ground = caveFloorAt(level, p.x, p.z)
+        assert.notEqual(ground, null)
+        assert.equal(p.y, Math.max(ground, water - 1))
+        if (p.swimming) wet++
+      }
+    }
+    assert(wet > 150)
   }
-  assert(wet > 150)
+})
+
+test('party lets the current ride finish, holds Santa on beat for multiple laps and releases him to the lake', () => {
+  const santa = createSanta(level), late = createSanta(level)
+  const start = SANTA_LAP * 4, music = start + 5200
+  const on = { on: true, startedAt: music, actor: 'a', revision: 1, santaStart: santaStartForSwitch(music, INITIAL_CAVE_PARTY) }
+  const before = santa.route(music)
+  santa.syncParty(on)
+  assert(before.riding)
+  assert.deepEqual(santa.route(music), before)
+  assert(!santa.route(start + SANTA_ARRIVAL - 1).dancing)
+  late.syncParty(applyCavePartyState(INITIAL_CAVE_PARTY, on))
+  const stop = start + 4 * SANTA_LAP + 15000
+  for (let ms = start + SANTA_ARRIVAL; ms < stop; ms += 500) {
+    const p = santa.route(ms)
+    assert(p.dancing && !p.swimming && !p.riding)
+    assert.equal(p.x, FLOOR_X)
+    assert.equal(p.z, FLOOR_Z)
+    assert.equal(santa.swimmer(ms), undefined)
+    assert.deepEqual(late.route(ms), p)
+    assert(!santa.catchOnce({ at: ms, shark: 2 }, ms))
+  }
+  const off = { on: false, actor: 'b', revision: 2, santaStart: santaStartForSwitch(stop, on) }
+  santa.syncParty(off)
+  late.syncParty(applyCavePartyState(on, off))
+  assert.equal(santa.route(stop).x, FLOOR_X)
+  assert(!santa.route(stop).dancing)
+  const swim = stop + 14000
+  assert(santa.swimmer(swim))
+  assert.deepEqual(santa.route(swim), late.route(swim))
+  assert(santa.catchOnce({ at: swim, shark: 2 }, swim))
+  const rescue = { ...on, revision: 3, startedAt: swim + 250, santaStart: santaStartForSwitch(swim + 250, off) }
+  santa.syncParty(rescue)
+  assert(santa.route(swim + 250).dancing)
+  assert(santa.available(swim + 250))
+  assert(!santa.catchOnce({ at: swim, shark: 2 }, swim + 250))
 })
 
 test('Santa spins once per tag, is available again and is never replayed as destroyed', () => {
@@ -72,7 +126,7 @@ test('a real cave shark catches Santa once, peers and late arrivals agree, and h
     }
     next.step(shore, ms, .05, true, ms)
     assert.deepEqual(b.catchAt(ms), a.catchAt(ms))
-    if (ms < SANTA_LAP) assert.equal(a.catchAt(ms), undefined)
+    if (ms === SANTA_LAP - 50) { assert(caught); caught = undefined }
   }
   assert(caught)
   assert.equal(first.sharks[caught.shark].kind, 'cave')

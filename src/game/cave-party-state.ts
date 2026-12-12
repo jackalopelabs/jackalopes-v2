@@ -1,5 +1,7 @@
+import { santaStartForSwitch } from './santa-timing'
+
 /** Independent room register. Logical versions avoid client clock skew; actor breaks ties. */
-export type CavePartyState = { on: boolean; revision: number; actor: string; startedAt?: number }
+export type CavePartyState = { on: boolean; revision: number; actor: string; startedAt?: number; santaStart?: number }
 export const INITIAL_CAVE_PARTY: CavePartyState = { on: false, revision: 0, actor: '' }
 function switchEvents(channel: string) {
   return { set: channel + '_set', request: channel + '_request', snapshot: channel + '_snapshot' }
@@ -16,6 +18,8 @@ export function applyCavePartyState(current: CavePartyState, candidate: unknown)
   const result: CavePartyState = { on: next.on, revision: next.revision, actor: next.actor }
   if (next.on && typeof next.startedAt === 'number' && Number.isSafeInteger(next.startedAt) && next.startedAt > 0)
     result.startedAt = next.startedAt
+  if (typeof next.santaStart === 'number' && Number.isSafeInteger(next.santaStart) && next.santaStart >= 0 && next.santaStart <= Date.now() + 5000)
+    result.santaStart = next.santaStart
   return result
 }
 
@@ -41,7 +45,10 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
     get state() { return state },
     set(on: boolean) {
       if (state.on === on || state.revision >= Number.MAX_SAFE_INTEGER) return
-      accept({ on, revision: state.revision + 1, actor, startedAt: on && channel === 'cave_party' ? Date.now() : undefined })
+      const now = Date.now()
+      accept({ on, revision: state.revision + 1, actor,
+        startedAt: on && channel === 'cave_party' ? now : undefined,
+        santaStart: channel === 'cave_party' ? santaStartForSwitch(now, state) : undefined })
       send({ event_type: events.set, state })
     },
     request() { send({ event_type: events.request }) },

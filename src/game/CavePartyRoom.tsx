@@ -1,3 +1,4 @@
+import type { Santa } from './sneaky-santa'
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
@@ -21,6 +22,7 @@ import partyTrack from '../assets/audio/rockin-around-the-christmas-tree.mp3'
 
 type PartyPeer = ReturnType<typeof useCaveSwitchPeer>
 type Props = {
+  santa?: Santa
   level: TerrainLevelDocument
   shell: readonly THREE.BufferGeometry[]
   quality: string
@@ -46,7 +48,7 @@ function switchSign(on: boolean) {
 }
 
 /** Shared wall switch drives the scoped atmosphere without changing its peer protocol. */
-export function CavePartyRoom({ level, shell, quality, reducedMotion: overrideMotion, network, controllerRef }: Props) {
+export function CavePartyRoom({ level, santa, shell, quality, reducedMotion: overrideMotion, network, controllerRef }: Props) {
   const atmosphere = useCaveAtmosphere()
   const floor = caveFloorAt(level, PARTY_SWITCH.x, PARTY_SWITCH.z)
   const [on, setOn] = useState(false), [near, setNear] = useState(false)
@@ -80,6 +82,7 @@ export function CavePartyRoom({ level, shell, quality, reducedMotion: overrideMo
     return () => preference.removeEventListener('change', update)
   }, [])
   useFrame(() => {
+    santa?.syncParty(peer.state)
     const start = peer.state.on ? peer.state.startedAt ?? localStart : undefined
     const playhead = music.current?.update(level, window.__localPlayerPosition, start)
     if (atmosphere) updateDanceClock(atmosphere.dance, Date.now(), start, playhead)
