@@ -16,10 +16,12 @@ export const SNOW_MS = 116332
 export const TAKEDOWN_MS = 181092
 export const HOW_ITS_DONE_MS = 183832
 export const GOLDEN_MS = 198832
+export const YOUR_IDOL_MS = 119838
 const TAKEDOWN_START = ROCKIN_MS + SNOW_MS
 const HOW_ITS_DONE_START = TAKEDOWN_START + TAKEDOWN_MS
 const GOLDEN_START = HOW_ITS_DONE_START + HOW_ITS_DONE_MS
-export const PLAYLIST_MS = GOLDEN_START + GOLDEN_MS
+const YOUR_IDOL_START = GOLDEN_START + GOLDEN_MS
+export const PLAYLIST_MS = YOUR_IDOL_START + YOUR_IDOL_MS
 
 // [recording ms, beat] — Golden's piano bridge slows between two 123 BPM sections.
 const GOLDEN_CUES = [
@@ -28,15 +30,18 @@ const GOLDEN_CUES = [
   [115200, 228], [123200, 244], [129200, 256], [131383, 260], [191870, 384],
 ] as const
 
-function goldenBeat(ms: number) {
-  if (ms <= GOLDEN_CUES[0][0]) return 0
-  for (let i = 1; i < GOLDEN_CUES.length; i++) {
-    const [end, beat] = GOLDEN_CUES[i]
+// Your Idol holds through the choir intro, then runs at 90 BPM until a slightly early final hit.
+const YOUR_IDOL_CUES = [[14450, 0], [110450, 144], [111015, 145]] as const
+
+function cueBeat(ms: number, cues: readonly (readonly [number, number])[]) {
+  if (ms <= cues[0][0]) return 0
+  for (let i = 1; i < cues.length; i++) {
+    const [end, beat] = cues[i]
     if (ms > end) continue
-    const [start, previous] = GOLDEN_CUES[i - 1]
+    const [start, previous] = cues[i - 1]
     return previous + (beat - previous) * (ms - start) / (end - start)
   }
-  return GOLDEN_CUES[GOLDEN_CUES.length - 1][1]
+  return cues[cues.length - 1][1]
 }
 
 // The lyric video has a spoken intro and a four-bar break on the 160 BPM grid.
@@ -72,7 +77,9 @@ export const PARTY_TRACKS = [
   { id: 'howItsDone', title: 'How It’s Done', artist: 'HUNTR/X',
     start: HOW_ITS_DONE_START, end: GOLDEN_START, first: HOW_ITS_DONE_FIRST, last: HOW_ITS_DONE_LAST },
   { id: 'golden', title: 'Golden', artist: 'HUNTR/X',
-    start: GOLDEN_START, end: PLAYLIST_MS, first: GOLDEN_CUES[0][0], last: GOLDEN_CUES[GOLDEN_CUES.length - 1][0] },
+    start: GOLDEN_START, end: YOUR_IDOL_START, first: GOLDEN_CUES[0][0], last: GOLDEN_CUES[GOLDEN_CUES.length - 1][0] },
+  { id: 'yourIdol', title: 'Your Idol', artist: 'Saja Boys',
+    start: YOUR_IDOL_START, end: PLAYLIST_MS, first: YOUR_IDOL_CUES[0][0], last: YOUR_IDOL_CUES[YOUR_IDOL_CUES.length - 1][0] },
 ] as const
 export type PartyTrack = typeof PARTY_TRACKS[number]['id']
 
@@ -89,7 +96,8 @@ export function songBeat(ms: number) {
 }
 
 function trackBeat(id: PartyTrack, ms: number) {
-  if (id === 'golden') return goldenBeat(ms)
+  if (id === 'golden') return cueBeat(ms, GOLDEN_CUES)
+  if (id === 'yourIdol') return cueBeat(ms, YOUR_IDOL_CUES)
   if (id === 'howItsDone') {
     const before = Math.max(0, Math.min(ms, HOW_ITS_DONE_BREAK) - HOW_ITS_DONE_FIRST)
     const after = Math.max(0, Math.min(ms, HOW_ITS_DONE_LAST) - HOW_ITS_DONE_RESUME)
