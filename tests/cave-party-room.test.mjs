@@ -184,7 +184,11 @@ test('previous and next wrap and sync without restarting the party, Crank or San
   }
   now += 7000
   b.skip(-1)
+  check(3)
+  a.skip(-1)
   check(2)
+  b.skip(1)
+  check(3)
   now += 5200
   a.skip(1)
   check(0)
@@ -223,7 +227,7 @@ test('Crank pauses the selected song and it resumes in place', t => {
   now += 5000
   peer.set(true)
   const pos = partyPosition(now - peer.state.startedAt)
-  assert.equal(pos.track.id, 'takedown')
+  assert.equal(pos.track.id, 'howItsDone')
   assert.equal(pos.offset, 12000)
 })
 

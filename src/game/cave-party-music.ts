@@ -72,12 +72,15 @@ export function createPartyMusic(urls: Record<PartyTrack, string>) {
       // Resolve the song from the shared party epoch, including on unmute and late join.
       const { index, ms, offset, remaining } = partyPosition(Date.now() - startedAt)
       const track = tracks[index]
-      if (remaining < 20000) void load(context, tracks[(index + 1) % tracks.length])
+      const next = tracks[(index + 1) % tracks.length]
+      if (remaining < 20000) void load(context, next)
       if (playing?.startedAt !== startedAt || playing.track !== index) {
         stop()
         if (!track.buffer) { void load(context, track); return }
         // Keep at most the current song and its successor decoded.
-        tracks[(index + tracks.length - 1) % tracks.length].buffer = undefined
+        for (const other of tracks) {
+          if (other !== track && other !== next) other.buffer = undefined
+        }
         const gain = context.createGain(), source = context.createBufferSource()
         gain.gain.value = 0
         source.buffer = track.buffer

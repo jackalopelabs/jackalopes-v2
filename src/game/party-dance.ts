@@ -14,8 +14,16 @@ const FINAL_HIT = 122660
 export const ROCKIN_MS = 128801
 export const SNOW_MS = 116332
 export const TAKEDOWN_MS = 181092
+export const HOW_ITS_DONE_MS = 183832
 const TAKEDOWN_START = ROCKIN_MS + SNOW_MS
-export const PLAYLIST_MS = TAKEDOWN_START + TAKEDOWN_MS
+const HOW_ITS_DONE_START = TAKEDOWN_START + TAKEDOWN_MS
+export const PLAYLIST_MS = HOW_ITS_DONE_START + HOW_ITS_DONE_MS
+
+// The lyric video has a spoken intro and a four-bar break on the 160 BPM grid.
+const HOW_ITS_DONE_FIRST = 10875
+const HOW_ITS_DONE_BREAK = 79875
+const HOW_ITS_DONE_RESUME = 85875
+const HOW_ITS_DONE_LAST = 176625
 
 // The recorded kick stays at 140 BPM from the first downbeat to the closing hit.
 const TAKEDOWN_FIRST = 1063
@@ -40,7 +48,9 @@ export const PARTY_TRACKS = [
   { id: 'snow', title: 'Let It Snow! Let It Snow! Let It Snow!', artist: 'Dean Martin',
     start: ROCKIN_MS, end: TAKEDOWN_START, first: SNOW_BARS[0], last: SNOW_BARS[SNOW_BARS.length - 1] },
   { id: 'takedown', title: 'Takedown', artist: 'HUNTR/X',
-    start: TAKEDOWN_START, end: PLAYLIST_MS, first: TAKEDOWN_FIRST, last: TAKEDOWN_LAST },
+    start: TAKEDOWN_START, end: HOW_ITS_DONE_START, first: TAKEDOWN_FIRST, last: TAKEDOWN_LAST },
+  { id: 'howItsDone', title: 'How It’s Done', artist: 'HUNTR/X',
+    start: HOW_ITS_DONE_START, end: PLAYLIST_MS, first: HOW_ITS_DONE_FIRST, last: HOW_ITS_DONE_LAST },
 ] as const
 export type PartyTrack = typeof PARTY_TRACKS[number]['id']
 
@@ -57,6 +67,11 @@ export function songBeat(ms: number) {
 }
 
 function trackBeat(id: PartyTrack, ms: number) {
+  if (id === 'howItsDone') {
+    const before = Math.max(0, Math.min(ms, HOW_ITS_DONE_BREAK) - HOW_ITS_DONE_FIRST)
+    const after = Math.max(0, Math.min(ms, HOW_ITS_DONE_LAST) - HOW_ITS_DONE_RESUME)
+    return (before + after) / (60000 / 160)
+  }
   if (id === 'takedown') return Math.min(TAKEDOWN_BEATS, Math.max(0, (ms - TAKEDOWN_FIRST) / TAKEDOWN_BEAT_MS))
   const snow = id === 'snow'
   const bars = snow ? SNOW_BARS : BARS
@@ -114,7 +129,8 @@ export function updateDanceClock(clock: DanceClock, now: number, start?: number,
   clock.active = true
   clock.entrance = Math.min(ENTRANCE, elapsed / 1000)
   clock.beat = trackBeat(track.id, offset)
-  const inSong = offset >= track.first && offset <= track.last
+  const onBreak = track.id === 'howItsDone' && offset >= HOW_ITS_DONE_BREAK && offset < HOW_ITS_DONE_RESUME
+  const inSong = offset >= track.first && offset <= track.last && !onBreak
   const ending = track.id === 'rockin' ? FINAL_HIT : track.last
   clock.bow = offset > ending ? Math.sin(Math.PI * (offset - ending) / (track.end - track.start - ending)) : 0
   clock.pulse = inSong ? (.5 + .5 * Math.cos(clock.beat * 2 * Math.PI)) ** 2 : 0

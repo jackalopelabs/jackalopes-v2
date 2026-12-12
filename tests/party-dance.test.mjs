@@ -11,7 +11,7 @@ const compiled = await build({
   `, resolveDir: process.cwd() },
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
-const { ROCKIN_MS, SNOW_MS, TAKEDOWN_MS, PLAYLIST_MS, partyPosition, songBeat, createDanceClock, updateDanceClock, giftsBusy, ENTRANCE, danceToy,
+const { ROCKIN_MS, SNOW_MS, TAKEDOWN_MS, HOW_ITS_DONE_MS, PLAYLIST_MS, partyPosition, songBeat, createDanceClock, updateDanceClock, giftsBusy, ENTRANCE, danceToy,
   DANCE_SLOTS, FLOOR_X, FLOOR_Z, PRESENTS, soloAmount } =
   await import('data:text/javascript;base64,' + Buffer.from(compiled.outputFiles[0].contents).toString('base64'))
 
@@ -50,16 +50,20 @@ test('playback, mute, late join and loop use one timeline without relaunching th
   assert.equal(giftsBusy(clock), false)
 })
 
-test('Rockin’, Let It Snow and Takedown play in order and wrap at the exact decoded boundaries', () => {
+test('the four songs play in order and wrap at the exact decoded boundaries', () => {
   const third = ROCKIN_MS + SNOW_MS
+  const fourth = third + TAKEDOWN_MS
   assert.equal(TAKEDOWN_MS, 181092)
-  assert.equal(PLAYLIST_MS, third + TAKEDOWN_MS)
+  assert.equal(HOW_ITS_DONE_MS, 183832)
+  assert.equal(PLAYLIST_MS, fourth + HOW_ITS_DONE_MS)
   for (const [elapsed, index, id, offset, remaining] of [
     [0, 0, 'rockin', 0, ROCKIN_MS],
     [ROCKIN_MS, 1, 'snow', 0, SNOW_MS],
     [third - 1, 1, 'snow', SNOW_MS - 1, 1],
     [third, 2, 'takedown', 0, TAKEDOWN_MS],
-    [PLAYLIST_MS - 1, 2, 'takedown', TAKEDOWN_MS - 1, 1],
+    [fourth - 1, 2, 'takedown', TAKEDOWN_MS - 1, 1],
+    [fourth, 3, 'howItsDone', 0, HOW_ITS_DONE_MS],
+    [PLAYLIST_MS - 1, 3, 'howItsDone', HOW_ITS_DONE_MS - 1, 1],
     [PLAYLIST_MS, 0, 'rockin', 0, ROCKIN_MS],
     [PLAYLIST_MS * 2 + third + 62000, 2, 'takedown', 62000, TAKEDOWN_MS - 62000],
   ]) {
@@ -85,10 +89,33 @@ test('Takedown follows 140 BPM past the old finale and bows only on the outro', 
   assert.equal(clock.beat, 404)
   assert.equal(clock.pulse, 0)
   assert.ok(clock.bow > .99)
-  updateDanceClock(clock, start + PLAYLIST_MS, start)
+  updateDanceClock(clock, start + third + TAKEDOWN_MS, start)
   assert.equal(clock.beat, 0)
   assert.equal(clock.bow, 0)
   assert.equal(clock.entrance, ENTRANCE)
+})
+
+test('How It’s Done holds through dialogue and resumes at 160 BPM for listeners and late joins', () => {
+  const fourth = ROCKIN_MS + SNOW_MS + TAKEDOWN_MS
+  const clock = createDanceClock(), start = 12345
+  for (const [offset, beat, pulse] of [
+    [9000, 0, 0], [10875, 0, 1], [18375, 20, 1], [79500, 183, 1],
+    [79875, 184, 0], [84000, 184, 0], [85875, 184, 1], [87000, 187, 1], [176625, 426, 1],
+  ]) {
+    const ms = fourth + offset, late = createDanceClock()
+    updateDanceClock(clock, start + ms + 60, start, ms / 1000)
+    updateDanceClock(late, start + ms, start)
+    for (const c of [clock, late]) {
+      assert.equal(c.beat, beat)
+      assert.equal(c.pulse, pulse)
+      assert.equal(c.bow, 0)
+      assert.equal(c.entrance, ENTRANCE)
+    }
+  }
+  updateDanceClock(clock, start + fourth + 180200, start)
+  assert.equal(clock.beat, 426)
+  assert.equal(clock.pulse, 0)
+  assert.ok(clock.bow > .99)
 })
 
 const camera = new THREE.Vector3(-6, 3, -167)
