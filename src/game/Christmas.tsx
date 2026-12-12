@@ -17,7 +17,7 @@ const treeX = -8
 const treeZ = -187
 
 // Batch the static decorations by finish. Even a long string uses one draw per finish.
-class Decorations {
+export class Decorations {
   solid = new ColoredParts()
   lit = new ColoredParts()
   halos: number[] = []
@@ -58,7 +58,7 @@ class Decorations {
   }
 }
 
-function Garland({ geometry, caveSolid = false }: { geometry: ReturnType<Decorations['finish']>; caveSolid?: boolean }) {
+export function Garland({ geometry, caveSolid = false }: { geometry: ReturnType<Decorations['finish']>; caveSolid?: boolean }) {
   useEffect(() => () => Object.values(geometry).forEach(part => part.dispose()), [geometry])
   return <>
     <mesh geometry={geometry.solid} userData={{ caveSolid }}>

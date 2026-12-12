@@ -1,11 +1,13 @@
-import { CaveFixtureLight } from './CaveAtmosphere'
+import { BEDS } from './bedside-lamps'
+import { BedsideLamp } from './BedsideLamp'
+import { ChristmasBed } from './ChristmasBed'
 import { RoundedBox } from '@react-three/drei'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { caveFloorAt } from './adventure-caves'
 import type { TerrainLevelDocument } from './terrain/level-document'
 
 // The opposite dry corner; set forward to clear the angled back-right wall.
-export const DADDY_BED_POSITION = { x: 16, z: -184.6 } as const
+export const DADDY_BED_POSITION = BEDS.daddy
 
 /** Daddy's restful cave corner, with dark wood, tailored bedding and a warm lamp. */
 export function DaddyCaveRoom({ level }: { level: TerrainLevelDocument }) {
@@ -54,22 +56,14 @@ export function DaddyCaveRoom({ level }: { level: TerrainLevelDocument }) {
         position={[0, 0.94, 0.35]} castShadow receiveShadow>
         <meshStandardMaterial color="#278b91" roughness={1} emissive="#278b91" emissiveIntensity={0.035} />
       </RoundedBox>
-      {[-0.47, -0.15, 0.17, 0.49].map(z => <mesh key={z} name="daddy-quilt-stitch" position={[0, 1.063, z]}>
-        <boxGeometry args={[2.4, 0.006, 0.018]} />
-        <meshStandardMaterial color="#52a1a2" roughness={1} />
-      </mesh>)}
       <RoundedBox name="daddy-navy-quilt-fold" args={[2.62, 0.11, 0.35]} radius={0.045} smoothness={3}
         position={[0, 1.085, -0.73]} castShadow>
         <meshStandardMaterial color="#294867" roughness={1} />
       </RoundedBox>
       <RoundedBox name="daddy-forest-green-throw" args={[2.68, 0.13, 0.88]} radius={0.045} smoothness={3}
         position={[0, 1.115, 1.13]} castShadow>
-        <meshStandardMaterial color="#36634d" roughness={1} emissive="#36634d" emissiveIntensity={0.04} />
+        <meshStandardMaterial color="#144640" roughness={1} emissive="#144640" emissiveIntensity={0.04} />
       </RoundedBox>
-      {[0.84, 1.41].map(z => <mesh key={z} position={[0, 1.184, z]}>
-        <boxGeometry args={[2.5, 0.008, 0.065]} />
-        <meshStandardMaterial color="#729581" roughness={1} />
-      </mesh>)}
       {[-0.65, 0.65].map(x => <RoundedBox key={x} name="daddy-navy-pillow" args={[1.04, 0.28, 0.64]}
         radius={0.125} smoothness={3} position={[x, 1.035, -1.22]} rotation={[0.12, x * 0.06, 0]} castShadow>
         <meshStandardMaterial color="#2c496a" roughness={1} />
@@ -102,16 +96,8 @@ export function DaddyCaveRoom({ level }: { level: TerrainLevelDocument }) {
         <cylinderGeometry args={[0.035, 0.035, 0.46, 8]} />
         <meshStandardMaterial color="#b39769" roughness={0.55} metalness={0.5} />
       </mesh>
-      <mesh name="daddy-charcoal-lampshade" position={[-2.05, 1.44, -1.22]} castShadow>
-        <cylinderGeometry args={[0.28, 0.32, 0.38, 20]} />
-        <meshStandardMaterial color="#2c4248" roughness={0.95} />
-      </mesh>
-      <mesh position={[-2.05, 1.245, -1.22]}>
-        <cylinderGeometry args={[0.3, 0.3, 0.015, 20]} />
-        <meshStandardMaterial color="#f5d4a1" emissive="#ffd59b" emissiveIntensity={0.65} />
-      </mesh>
     </RigidBody>
-    <CaveFixtureLight position={[-2.05, 1.22, -1.22]} color="#ffd5af" intensity={9} distance={10} decay={1.5} />
-    <CaveFixtureLight position={[0, 2.8, 0.2]} color="#ddeee5" intensity={13} distance={9} decay={1.5} />
+    <ChristmasBed owner="daddy" />
+    <BedsideLamp owner="daddy" floor={floor} />
   </group>
 }

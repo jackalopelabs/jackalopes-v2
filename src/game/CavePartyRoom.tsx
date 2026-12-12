@@ -5,7 +5,8 @@ import * as THREE from 'three'
 import { getActiveGamepad } from '../common/hooks/use-gamepad'
 import { caveCeilingAt, caveFloorAt } from './adventure-caves'
 import type { TerrainLevelDocument } from './terrain/level-document'
-import { createCavePartyPeer, createPartySwitchLatch, stepPartyBlend } from './cave-party-state'
+import { createPartySwitchLatch, stepPartyBlend } from './cave-party-state'
+import { useCaveSwitchPeer, type PartyNetwork } from './use-cave-switch-peer'
 import { PARTY_BALLOONS, PARTY_SWITCH, PARTY_FRONT_Z, canUsePartySwitch,
   createPartyAccentGeometry, createPartyProjectionGeometry, partyBeamFraction, partyQualityBudget } from './cave-party-room'
 import { createGalaxyMaterial, createPartyRGBMaterial, createPartyStarGeometry,
@@ -16,13 +17,7 @@ import { createPartyBeamGlow } from './party-beam-glow'
 import { createPartyMusic } from './cave-party-music'
 import partyTrack from '../assets/audio/rockin-around-the-christmas-tree.mp3'
 
-type PartyPeer = ReturnType<typeof createCavePartyPeer>
-type PartyNetwork = {
-  getPlayerId(): string | null
-  sendMessage(message: unknown): unknown
-  on(event: string, listener: (...args: any[]) => void): unknown
-  off(event: string, listener: (...args: any[]) => void): unknown
-}
+type PartyPeer = ReturnType<typeof useCaveSwitchPeer>
 type Props = {
   level: TerrainLevelDocument
   shell: readonly THREE.BufferGeometry[]
@@ -52,7 +47,6 @@ function switchSign(on: boolean) {
 export function CavePartyRoom({ level, shell, quality, reducedMotion: overrideMotion, network, controllerRef }: Props) {
   const atmosphere = useCaveAtmosphere()
   const floor = caveFloorAt(level, PARTY_SWITCH.x, PARTY_SWITCH.z)
-  const manager = useRef<PartyNetwork | undefined>()
   const [on, setOn] = useState(false), [near, setNear] = useState(false)
   const nearRef = useRef(false)
   const hintAnchor = useRef<THREE.Group>(null)
@@ -66,9 +60,7 @@ export function CavePartyRoom({ level, shell, quality, reducedMotion: overrideMo
   }, [])
   // Older clients can send an ON state with no playback timestamp.
   const localStart = useMemo(() => on ? Date.now() : undefined, [on])
-  const peer = useMemo(() => createCavePartyPeer(`party-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    event => manager.current?.sendMessage({ type: 'game_event', event }),
-    () => manager.current?.getPlayerId(), state => setOn(state.on)), [])
+  const peer = useCaveSwitchPeer('cave_party', setOn, network)
   useEffect(() => {
     if (atmosphere) { atmosphere.on = on; atmosphere.low = quality === 'low'; atmosphere.reducedMotion = overrideMotion ?? osReduced }
   }, [atmosphere, on, quality, overrideMotion, osReduced])
@@ -85,34 +77,6 @@ export function CavePartyRoom({ level, shell, quality, reducedMotion: overrideMo
     update(); preference.addEventListener('change', update)
     return () => preference.removeEventListener('change', update)
   }, [])
-  useEffect(() => {
-    if (network === false) return
-    let retries: ReturnType<typeof setTimeout>[] = []
-    const request = () => {
-      retries.forEach(clearTimeout)
-      peer.request()
-      retries = [750, 2500, 7000].map(delay => setTimeout(() => peer.request(), delay))
-    }
-    const detach = () => {
-      manager.current?.off('game_event', peer.receive)
-      manager.current?.off('initialized', request)
-      manager.current?.off('connected', request)
-      retries.forEach(clearTimeout); retries = []
-    }
-    const bind = () => {
-      const next = network || (window as unknown as { connectionManager?: PartyNetwork }).connectionManager
-      if (next === manager.current) return
-      detach(); manager.current = next
-      if (!next) return
-      next.on('game_event', peer.receive)
-      next.on('initialized', request)
-      next.on('connected', request)
-      request()
-    }
-    bind()
-    const poll = setInterval(bind, 500)
-    return () => { clearInterval(poll); detach(); manager.current = undefined }
-  }, [network, peer])
   useFrame(({ camera }) => {
     // Fullscreen hints must have an anchor in front of the camera: Html otherwise
     // hides a world-origin anchor behind the player, even with calculatePosition.

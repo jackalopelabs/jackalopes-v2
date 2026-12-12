@@ -1,7 +1,10 @@
 /** Independent room register. Logical versions avoid client clock skew; actor breaks ties. */
 export type CavePartyState = { on: boolean; revision: number; actor: string; startedAt?: number }
 export const INITIAL_CAVE_PARTY: CavePartyState = { on: false, revision: 0, actor: '' }
-export const PARTY_EVENTS = { set: 'cave_party_set', request: 'cave_party_request', snapshot: 'cave_party_snapshot' } as const
+function switchEvents(channel: string) {
+  return { set: channel + '_set', request: channel + '_request', snapshot: channel + '_snapshot' }
+}
+export const PARTY_EVENTS = switchEvents('cave_party')
 
 export function applyCavePartyState(current: CavePartyState, candidate: unknown): CavePartyState {
   if (!candidate || typeof candidate !== 'object') return current
@@ -20,7 +23,16 @@ type PartyEvent = { event_type: string; state?: unknown; target?: string; player
 /** The same peer request/snapshot relay as the sauna, with its own event namespace. */
 export function createCavePartyPeer(actor: string, send: (event: PartyEvent) => void,
   playerId: () => string | null | undefined, changed: (state: CavePartyState) => void) {
-  let state = { ...INITIAL_CAVE_PARTY }
+  return createCaveSwitchPeer('cave_party', actor, send, playerId, changed)
+}
+
+export type SwitchChannel = 'cave_party' | 'everly_lamp' | 'daddy_lamp'
+
+/** Each switch has its own sequence, so toggling a lamp never overwrites the music or another lamp. */
+export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send: (event: PartyEvent) => void,
+  playerId: () => string | null | undefined, changed: (state: CavePartyState) => void) {
+  const events = switchEvents(channel)
+  let state = { ...INITIAL_CAVE_PARTY, on: channel !== 'cave_party' }
   const accept = (candidate: unknown) => {
     const next = applyCavePartyState(state, candidate)
     if (next !== state) { state = next; changed(next) }
@@ -29,18 +41,18 @@ export function createCavePartyPeer(actor: string, send: (event: PartyEvent) => 
     get state() { return state },
     set(on: boolean) {
       if (state.on === on || state.revision >= Number.MAX_SAFE_INTEGER) return
-      accept({ on, revision: state.revision + 1, actor, startedAt: on ? Date.now() : undefined })
-      send({ event_type: PARTY_EVENTS.set, state })
+      accept({ on, revision: state.revision + 1, actor, startedAt: on && channel === 'cave_party' ? Date.now() : undefined })
+      send({ event_type: events.set, state })
     },
-    request() { send({ event_type: PARTY_EVENTS.request }) },
+    request() { send({ event_type: events.request }) },
     receive(candidate: unknown) {
       if (!candidate || typeof candidate !== 'object') return
       const event = candidate as PartyEvent
-      if (event.event_type === PARTY_EVENTS.set) accept(event.state)
-      if (event.event_type === PARTY_EVENTS.snapshot && event.target === playerId() && !!event.target) accept(event.state)
-      if (event.event_type === PARTY_EVENTS.request && typeof event.player === 'string' &&
+      if (event.event_type === events.set) accept(event.state)
+      if (event.event_type === events.snapshot && event.target === playerId() && !!event.target) accept(event.state)
+      if (event.event_type === events.request && typeof event.player === 'string' &&
         event.player && event.player.length <= 120 && event.player !== playerId()) {
-        send({ event_type: PARTY_EVENTS.snapshot, target: event.player, state })
+        send({ event_type: events.snapshot, target: event.player, state })
       }
     },
   }

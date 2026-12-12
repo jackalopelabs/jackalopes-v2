@@ -1,4 +1,6 @@
-import { CaveFixtureLight } from './CaveAtmosphere'
+import { BEDS } from './bedside-lamps'
+import { BedsideLamp } from './BedsideLamp'
+import { ChristmasBed } from './ChristmasBed'
 import { useMemo } from 'react'
 import { RoundedBox } from '@react-three/drei'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
@@ -7,7 +9,7 @@ import { caveFloorAt } from './adventure-caves'
 import type { TerrainLevelDocument } from './terrain/level-document'
 
 // The dry back-left corner, beyond the lake and its far shore.
-export const EVERLY_BED_POSITION = { x: -16, z: -188.2 } as const
+export const EVERLY_BED_POSITION = BEDS.everly
 
 function heartShape() {
   const shape = new THREE.Shape()
@@ -20,24 +22,10 @@ function heartShape() {
   return shape
 }
 
-function starShape() {
-  const shape = new THREE.Shape()
-  for (let point = 0; point < 10; point++) {
-    const angle = Math.PI / 2 + point * Math.PI / 5
-    const radius = point % 2 === 0 ? 0.13 : 0.06
-    const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius
-    if (point === 0) shape.moveTo(x, y)
-    else shape.lineTo(x, y)
-  }
-  shape.closePath()
-  return shape
-}
-
 /** The first piece of Everly's room: a small, solid bed on the dry grotto floor. */
 export function EverlyCaveRoom({ level }: { level: TerrainLevelDocument }) {
   const floor = caveFloorAt(level, EVERLY_BED_POSITION.x, EVERLY_BED_POSITION.z)
   const heart = useMemo(heartShape, [])
-  const star = useMemo(starShape, [])
   const heartOptions = useMemo(() => ({ depth: 0.16, bevelEnabled: true,
     bevelThickness: 0.055, bevelSize: 0.045, bevelSegments: 3, steps: 1 }), [])
   if (floor === null) return null
@@ -89,7 +77,7 @@ export function EverlyCaveRoom({ level }: { level: TerrainLevelDocument }) {
       </RoundedBox>
       <RoundedBox name="everly-rose-blanket" args={[2.2, 0.12, 0.79]} radius={0.05} smoothness={3}
         position={[0, 0.99, 1.02]} castShadow>
-        <meshStandardMaterial color="#d868a0" roughness={1} emissive="#d868a0" emissiveIntensity={0.05} />
+        <meshStandardMaterial color="#af245f" roughness={1} emissive="#af245f" emissiveIntensity={0.05} />
       </RoundedBox>
       {[-0.53, 0.53].map(x => <RoundedBox key={x} name="everly-plump-pillow"
         args={[0.87, 0.25, 0.59]} radius={0.115} smoothness={3}
@@ -100,12 +88,6 @@ export function EverlyCaveRoom({ level }: { level: TerrainLevelDocument }) {
         <extrudeGeometry args={[heart, heartOptions]} />
         <meshStandardMaterial color="#cf5b92" roughness={0.96} emissive="#cf5b92" emissiveIntensity={0.055} />
       </mesh>
-      {[[-0.63, -0.22], [0.52, -0.05], [-0.22, 0.37], [0.73, 0.46]].map(([x, z], i) =>
-        <mesh key={i} name="everly-duvet-star" position={[x, 0.973, z]}
-          rotation={[-Math.PI / 2, 0, i * 0.4]}>
-          <shapeGeometry args={[star]} />
-          <meshStandardMaterial color="#fff1d3" roughness={1} side={THREE.DoubleSide} />
-        </mesh>)}
     </RigidBody>
 
     <RigidBody type="fixed" colliders={false} name="everly-bedside-table">
@@ -124,13 +106,8 @@ export function EverlyCaveRoom({ level }: { level: TerrainLevelDocument }) {
         <cylinderGeometry args={[0.035, 0.035, 0.44, 8]} />
         <meshStandardMaterial color="#c19a69" roughness={0.65} metalness={0.2} />
       </mesh>
-      <mesh name="everly-warm-pink-lampshade" position={[1.76, 1.3, -1.06]}>
-        <cylinderGeometry args={[0.18, 0.31, 0.36, 16, 1, true]} />
-        <meshStandardMaterial color="#f2bacb" emissive="#ffcea9" emissiveIntensity={0.6}
-          roughness={0.95} side={THREE.DoubleSide} />
-      </mesh>
     </RigidBody>
-    <CaveFixtureLight position={[1.76, 1.28, -1.06]} color="#ffd5af" intensity={9} distance={10} decay={1.5} />
-    <CaveFixtureLight position={[0, 2.8, 0.2]} color="#ffe6dc" intensity={13} distance={9} decay={1.5} />
+    <ChristmasBed owner="everly" />
+    <BedsideLamp owner="everly" floor={floor} />
   </group>
 }
