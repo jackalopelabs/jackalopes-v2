@@ -4,14 +4,22 @@ import * as THREE from 'three'
 import { useCaveAtmosphere } from './CaveAtmosphere'
 import { FLOOR_X } from './party-dance'
 import type { Show } from './party-dmx'
-import { projectorTime, syncProjector } from './party-projector'
-import movieUrl from '../assets/video/takedown.mp4'
-import posterUrl from '../assets/video/takedown-poster.jpg'
+import { projectorCue, syncProjector, VIDEO_TRACKS, type VideoTrack } from './party-projector'
+import takedown from '../assets/video/takedown.mp4'
+import takedownPoster from '../assets/video/takedown-poster.jpg'
+import howItsDone from '../assets/video/how-its-done.mp4'
+import howItsDonePoster from '../assets/video/how-its-done-poster.jpg'
+
+const movies = {
+  takedown: { movieUrl: takedown, posterUrl: takedownPoster },
+  howItsDone: { movieUrl: howItsDone, posterUrl: howItsDonePoster },
+}
 
 const screenZ = -181.3
 const width = 15.2, height = width * 9 / 16
 
-function createPlayer() {
+function createPlayer(track: VideoTrack) {
+  const { movieUrl, posterUrl } = movies[track]
   const video = document.createElement('video')
   video.muted = true
   video.playsInline = true
@@ -66,23 +74,27 @@ export function PartyProjector({ floor, show }: { floor: number; show: Show }) {
   const atmosphere = useCaveAtmosphere()
   const root = useRef<THREE.Group>(null)
   const face = useRef<THREE.MeshBasicMaterial>(null)
-  const player = useRef<ReturnType<typeof createPlayer>>()
+  const players = useRef<Partial<Record<VideoTrack, ReturnType<typeof createPlayer>>>>({})
   useEffect(() => () => {
-    player.current?.dispose()
-    player.current = undefined
+    for (const player of Object.values(players.current)) player.dispose()
+    players.current = {}
   }, [])
   useFrame(({ camera }) => {
     const group = root.current, material = face.current
     if (!group || !material) return
     const visible = !!group.parent?.visible && !document.hidden
-    const clock = atmosphere?.dance
-    const seconds = projectorTime(clock, visible)
-    group.visible = seconds !== undefined
-    // Warm up during track two without loading a video for every game session.
-    const preload = visible && clock?.track === 'snow'
-    if (preload || group.visible) player.current ??= createPlayer()
-    const map = player.current?.frame(seconds, preload)
-    if (!group.visible || !map) return
+    const cue = projectorCue(atmosphere?.dance, visible)
+    group.visible = !!cue?.track
+    // Pause the outgoing video even on a direct switch between two movies.
+    // Each clip keeps its own poster and decoder for quick skips in either direction.
+    let map: THREE.Texture | undefined
+    for (const id of VIDEO_TRACKS) {
+      const active = cue?.track === id, preload = cue?.preload === id
+      if (active || preload) players.current[id] ??= createPlayer(id)
+      const frame = players.current[id]?.frame(active ? cue.seconds : undefined, preload)
+      if (active) map = frame
+    }
+    if (!map) return
     if (material.map !== map) {
       material.map = map
       material.needsUpdate = true

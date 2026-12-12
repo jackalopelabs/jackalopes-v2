@@ -22,6 +22,7 @@ import { updateDanceClock } from './party-dance'
 import { PartyMusicControls } from './PartyMusicControls'
 import { PartyDanceFloor } from './PartyDanceFloor'
 import { PartyProjector } from './PartyProjector'
+import { hasVideo } from './party-projector'
 import yourIdolTrack from '../assets/audio/your-idol.mp3'
 import goldenTrack from '../assets/audio/golden.mp3'
 import howItsDoneTrack from '../assets/audio/how-its-done.mp3'
@@ -186,7 +187,7 @@ function PartyVisuals({ level, shell, quality, on, peer, reducedMotion }: Pick<P
     const pulse = reducedMotion ? 0 : atmosphere?.dance.pulse ?? 0
     const beat = reducedMotion ? 0 : atmosphere?.dance.beat ?? 0
     cueShow(show, peer.desk, beat, pulse, amount, reducedMotion)
-    show.projecting = atmosphere?.dance.track === 'takedown'
+    show.projecting = hasVideo(atmosphere?.dance.track)
     materials.galaxy.uniforms.beat.value = beat
     materials.galaxy.uniforms.mirror.value = show.mirror
     materials.rgb.uniforms.beat.value = beat

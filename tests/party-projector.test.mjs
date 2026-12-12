@@ -11,24 +11,43 @@ const result = await build({
   `, resolveDir: process.cwd() },
   bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { projectorTime, syncProjector, createDanceClock, updateDanceClock, PARTY_TRACKS, PLAYLIST_MS,
+const { projectorCue, syncProjector, createDanceClock, updateDanceClock, PARTY_TRACKS, PLAYLIST_MS,
   createShow, cueShow, aimLaser, FLOOR_X, DEFAULT_MIX, SCENES, PROJECTORS } =
   await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64'))
 
 test('projector uses audible Takedown time, or the shared time for muted and late players', () => {
   const clock = createDanceClock(), start = 3000
-  const { start: third, end } = PARTY_TRACKS[2]
-  for (const elapsed of [0, third - 1, end, PLAYLIST_MS]) {
+  const third = PARTY_TRACKS[2].start
+  for (const elapsed of [0, third - 1, PARTY_TRACKS[4].start, PLAYLIST_MS]) {
     updateDanceClock(clock, start + elapsed, start)
-    assert.equal(projectorTime(clock, true), undefined)
+    assert.equal(projectorCue(clock, true)?.track, undefined)
   }
   updateDanceClock(clock, start + PLAYLIST_MS + third + 82000, start)
-  assert.equal(projectorTime(clock, true), 82)
-  assert.equal(projectorTime(clock, false), undefined)
+  assert.deepEqual(projectorCue(clock, true), { track: 'takedown', seconds: 82, preload: 'howItsDone' })
+  assert.equal(projectorCue(clock, false), undefined)
   updateDanceClock(clock, start + third + 84500, start, (third + 84320) / 1000)
-  assert.equal(projectorTime(clock, true), 84.32)
+  assert.equal(projectorCue(clock, true).seconds, 84.32)
   updateDanceClock(clock, start + third + 85000)
-  assert.equal(projectorTime(clock, true), undefined)
+  assert.equal(projectorCue(clock, true), undefined)
+})
+
+test('How It’s Done replaces Takedown at the boundary, follows dialogue and clears for Golden', () => {
+  const clock = createDanceClock(), start = 3000
+  const { start: fourth, end } = PARTY_TRACKS[3]
+  function cue(ms, playhead) {
+    updateDanceClock(clock, start + ms, start, playhead)
+    return projectorCue(clock, true)
+  }
+  assert.equal(cue(PARTY_TRACKS[1].start).preload, 'takedown')
+  assert.equal(cue(fourth - 1).track, 'takedown')
+  assert.deepEqual(cue(fourth), { track: 'howItsDone', seconds: 0, preload: undefined })
+  assert.equal(cue(fourth + 82200, (fourth + 82000) / 1000).seconds, 82)
+  assert.equal(clock.pulse, 0)
+  assert.equal(cue(PLAYLIST_MS + fourth + 85875).seconds, 85.875)
+  assert.equal(cue(end - 1).track, 'howItsDone')
+  assert.equal(cue(end).track, undefined)
+  assert.equal(cue(fourth).seconds, 0)
+  assert.equal(cue(PARTY_TRACKS[2].start).track, 'takedown')
 })
 
 test('the video seeks on late entry, corrects small drift smoothly and pauses on exit', () => {

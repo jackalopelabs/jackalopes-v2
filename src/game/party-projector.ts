@@ -1,9 +1,23 @@
-import type { DanceClock } from './party-dance'
+import { PARTY_TRACKS, type DanceClock, type PartyTrack } from './party-dance'
 
-// The silent edit has the same timeline as the playlist MP3. Its intro is
+export const VIDEO_TRACKS = ['takedown', 'howItsDone'] as const
+export type VideoTrack = typeof VIDEO_TRACKS[number]
+const upcoming = new Map<PartyTrack, VideoTrack>()
+for (const id of VIDEO_TRACKS) {
+  const index = PARTY_TRACKS.findIndex(track => track.id === id)
+  upcoming.set(PARTY_TRACKS[(index + PARTY_TRACKS.length - 1) % PARTY_TRACKS.length].id, id)
+}
+
+export function hasVideo(track: PartyTrack | undefined): track is VideoTrack {
+  return VIDEO_TRACKS.some(id => id === track)
+}
+
+// Both silent videos follow the playlist MP3 timeline. Takedown's intro is
 // shorter by 2.91 s and its dialogue break longer by 1.165 s than the upload.
-export function projectorTime(clock: DanceClock | undefined, visible: boolean) {
-  return visible && clock?.track === 'takedown' ? clock.offsetMs / 1000 : undefined
+export function projectorCue(clock: DanceClock | undefined, visible: boolean) {
+  if (!visible || !clock?.track) return
+  const track = hasVideo(clock.track) ? clock.track : undefined
+  return { track, seconds: clock.offsetMs / 1000, preload: upcoming.get(clock.track) }
 }
 
 /** Follow audible output (or the shared clock when muted). Don't seek on every
