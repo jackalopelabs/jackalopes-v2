@@ -15,9 +15,29 @@ export const ROCKIN_MS = 128801
 export const SNOW_MS = 116332
 export const TAKEDOWN_MS = 181092
 export const HOW_ITS_DONE_MS = 183832
+export const GOLDEN_MS = 198832
 const TAKEDOWN_START = ROCKIN_MS + SNOW_MS
 const HOW_ITS_DONE_START = TAKEDOWN_START + TAKEDOWN_MS
-export const PLAYLIST_MS = HOW_ITS_DONE_START + HOW_ITS_DONE_MS
+const GOLDEN_START = HOW_ITS_DONE_START + HOW_ITS_DONE_MS
+export const PLAYLIST_MS = GOLDEN_START + GOLDEN_MS
+
+// [recording ms, beat] — Golden's piano bridge slows between two 123 BPM sections.
+const GOLDEN_CUES = [
+  [3450, 0], [97110, 192], [99235, 196], [101350, 200], [103300, 204],
+  [105180, 208], [107250, 212], [109000, 216], [111215, 220], [113270, 224],
+  [115200, 228], [123200, 244], [129200, 256], [131383, 260], [191870, 384],
+] as const
+
+function goldenBeat(ms: number) {
+  if (ms <= GOLDEN_CUES[0][0]) return 0
+  for (let i = 1; i < GOLDEN_CUES.length; i++) {
+    const [end, beat] = GOLDEN_CUES[i]
+    if (ms > end) continue
+    const [start, previous] = GOLDEN_CUES[i - 1]
+    return previous + (beat - previous) * (ms - start) / (end - start)
+  }
+  return GOLDEN_CUES[GOLDEN_CUES.length - 1][1]
+}
 
 // The lyric video has a spoken intro and a four-bar break on the 160 BPM grid.
 const HOW_ITS_DONE_FIRST = 10875
@@ -50,7 +70,9 @@ export const PARTY_TRACKS = [
   { id: 'takedown', title: 'Takedown', artist: 'HUNTR/X',
     start: TAKEDOWN_START, end: HOW_ITS_DONE_START, first: TAKEDOWN_FIRST, last: TAKEDOWN_LAST },
   { id: 'howItsDone', title: 'How It’s Done', artist: 'HUNTR/X',
-    start: HOW_ITS_DONE_START, end: PLAYLIST_MS, first: HOW_ITS_DONE_FIRST, last: HOW_ITS_DONE_LAST },
+    start: HOW_ITS_DONE_START, end: GOLDEN_START, first: HOW_ITS_DONE_FIRST, last: HOW_ITS_DONE_LAST },
+  { id: 'golden', title: 'Golden', artist: 'HUNTR/X',
+    start: GOLDEN_START, end: PLAYLIST_MS, first: GOLDEN_CUES[0][0], last: GOLDEN_CUES[GOLDEN_CUES.length - 1][0] },
 ] as const
 export type PartyTrack = typeof PARTY_TRACKS[number]['id']
 
@@ -67,6 +89,7 @@ export function songBeat(ms: number) {
 }
 
 function trackBeat(id: PartyTrack, ms: number) {
+  if (id === 'golden') return goldenBeat(ms)
   if (id === 'howItsDone') {
     const before = Math.max(0, Math.min(ms, HOW_ITS_DONE_BREAK) - HOW_ITS_DONE_FIRST)
     const after = Math.max(0, Math.min(ms, HOW_ITS_DONE_LAST) - HOW_ITS_DONE_RESUME)

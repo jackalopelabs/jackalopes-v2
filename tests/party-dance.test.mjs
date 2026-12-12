@@ -11,7 +11,7 @@ const compiled = await build({
   `, resolveDir: process.cwd() },
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
-const { ROCKIN_MS, SNOW_MS, TAKEDOWN_MS, HOW_ITS_DONE_MS, PLAYLIST_MS, partyPosition, songBeat, createDanceClock, updateDanceClock, giftsBusy, ENTRANCE, danceToy,
+const { ROCKIN_MS, SNOW_MS, TAKEDOWN_MS, HOW_ITS_DONE_MS, GOLDEN_MS, PLAYLIST_MS, partyPosition, songBeat, createDanceClock, updateDanceClock, giftsBusy, ENTRANCE, danceToy,
   DANCE_SLOTS, FLOOR_X, FLOOR_Z, PRESENTS, soloAmount } =
   await import('data:text/javascript;base64,' + Buffer.from(compiled.outputFiles[0].contents).toString('base64'))
 
@@ -50,12 +50,14 @@ test('playback, mute, late join and loop use one timeline without relaunching th
   assert.equal(giftsBusy(clock), false)
 })
 
-test('the four songs play in order and wrap at the exact decoded boundaries', () => {
+test('the songs play in order and wrap at the exact decoded boundaries', () => {
   const third = ROCKIN_MS + SNOW_MS
   const fourth = third + TAKEDOWN_MS
+  const fifth = fourth + HOW_ITS_DONE_MS
   assert.equal(TAKEDOWN_MS, 181092)
   assert.equal(HOW_ITS_DONE_MS, 183832)
-  assert.equal(PLAYLIST_MS, fourth + HOW_ITS_DONE_MS)
+  assert.equal(GOLDEN_MS, 198832)
+  assert.equal(PLAYLIST_MS, fifth + GOLDEN_MS)
   for (const [elapsed, index, id, offset, remaining] of [
     [0, 0, 'rockin', 0, ROCKIN_MS],
     [ROCKIN_MS, 1, 'snow', 0, SNOW_MS],
@@ -63,7 +65,9 @@ test('the four songs play in order and wrap at the exact decoded boundaries', ()
     [third, 2, 'takedown', 0, TAKEDOWN_MS],
     [fourth - 1, 2, 'takedown', TAKEDOWN_MS - 1, 1],
     [fourth, 3, 'howItsDone', 0, HOW_ITS_DONE_MS],
-    [PLAYLIST_MS - 1, 3, 'howItsDone', HOW_ITS_DONE_MS - 1, 1],
+    [fifth - 1, 3, 'howItsDone', HOW_ITS_DONE_MS - 1, 1],
+    [fifth, 4, 'golden', 0, GOLDEN_MS],
+    [PLAYLIST_MS - 1, 4, 'golden', GOLDEN_MS - 1, 1],
     [PLAYLIST_MS, 0, 'rockin', 0, ROCKIN_MS],
     [PLAYLIST_MS * 2 + third + 62000, 2, 'takedown', 62000, TAKEDOWN_MS - 62000],
   ]) {
@@ -114,6 +118,31 @@ test('How It’s Done holds through dialogue and resumes at 160 BPM for listener
   }
   updateDanceClock(clock, start + fourth + 180200, start)
   assert.equal(clock.beat, 426)
+  assert.equal(clock.pulse, 0)
+  assert.ok(clock.bow > .99)
+})
+
+test('Golden follows the piano bridge and returns to the chorus in sync for late joins', () => {
+  const fifth = PLAYLIST_MS - GOLDEN_MS, start = 12345
+  const clock = createDanceClock(), late = createDanceClock()
+  updateDanceClock(clock, start + fifth + 2000, start)
+  assert.equal(clock.pulse, 0)
+  assert.equal(clock.beat, 0)
+  for (const [offset, beat] of [
+    [3450, 0], [19060, 32], [65890, 128], [97110, 192], [103300, 204],
+    [119200, 236], [131383, 260], [162602, 324], [191870, 384],
+  ]) {
+    const ms = fifth + offset
+    updateDanceClock(clock, start + ms + 60, start, ms / 1000)
+    updateDanceClock(late, start + ms, start)
+    assert.ok(Math.abs(clock.beat - beat) < .01)
+    assert.ok(Math.abs(clock.beat - late.beat) < .001)
+    assert.ok(clock.pulse > .99)
+    assert.equal(clock.bow, 0)
+    assert.equal(late.entrance, ENTRANCE)
+  }
+  updateDanceClock(clock, start + fifth + 195350, start)
+  assert.equal(clock.beat, 384)
   assert.equal(clock.pulse, 0)
   assert.ok(clock.bow > .99)
 })
