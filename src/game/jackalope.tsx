@@ -7,7 +7,8 @@ import Rapier from '@dimforge/rapier3d-compat'
 import { Html, PerspectiveCamera, useKeyboardControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { CapsuleCollider, RigidBody, RigidBodyProps, useBeforePhysicsStep, useRapier } from '@react-three/rapier'
-import { CHARACTER_CAPSULE } from './character-physics'
+import { CHARACTER_CAPSULE, CHARACTER_SKIN, JACKALOPE_CAPSULE_Y, syncJackalopeCollider } from './character-physics'
+import { missedLandingY } from './adventure-landing'
 import { useEffect, useRef, useState, useMemo, forwardRef, useImperativeHandle, useCallback } from 'react'
 import { useSwimming, swimVerticalVelocity } from './terrain/use-swimming'
 import { createWaterslide, canBoardWaterslide, sampleWaterslideRide, type WaterslideLayout } from './cave-waterslide'
@@ -194,12 +195,11 @@ export const Jackalope = forwardRef<EntityType, JackalopeProps>(({
     const sampleSwimming = useSwimming(adventureMode, isolatedWaterSurfaceAt)
     const wasSwimming = useRef(false)
     const [isSwimming, setIsSwimming] = useState(false)
-    const slideLayouts = useMemo(() => {
-        // Everly's isolated realm must not even read the shared saved map.
-        if (!adventureMode || isolatedWaterSurfaceAt) return []
-        const level = loadTerrainLevel()
-        return [createWaterslide(level), createSpiralWaterslide(level)]
-    }, [adventureMode, isolatedWaterSurfaceAt])
+    // Everly's isolated realm must not even read the shared saved map.
+    const valley = useMemo(() => adventureMode && !isolatedWaterSurfaceAt ? loadTerrainLevel() : null,
+        [adventureMode, isolatedWaterSurfaceAt])
+    const slideLayouts = useMemo(() => valley ? [createWaterslide(valley), createSpiralWaterslide(valley)] : [], [valley])
+    const caughtLanding = useRef(false)
     const slideRide = useRef<{ layout: WaterslideLayout; progress: number; elapsed: number; origin: THREE.Vector3 } | null>(null)
     const slideInteractHeld = useRef(false)
     useEffect(() => () => { slideRide.current = null; waterslideState.active = false; lifeguardMotion.enabled = false }, [adventureMode])
@@ -211,7 +211,7 @@ export const Jackalope = forwardRef<EntityType, JackalopeProps>(({
     useEffect(() => {
         // Create physics character controller
         const { world } = rapier
-        characterController.current = world.createCharacterController(0.1)
+        characterController.current = world.createCharacterController(CHARACTER_SKIN)
         characterController.current.enableAutostep(0.5, 0.05, true)
         characterController.current.setSlideEnabled(true)
         characterController.current.enableSnapToGround(0.5)
@@ -316,6 +316,7 @@ export const Jackalope = forwardRef<EntityType, JackalopeProps>(({
             // If this was sent for our player ID, handle the respawn
             // Skip the propPlayerId check as it's causing problems
             if (localPlayerId || adventureMode) {
+                caughtLanding.current = false
                 slideRide.current = null; waterslideState.active = false; velocity.current.set(0, 0, 0);
                 console.log('🐰 Jackalope processing respawn event', event.detail);
                 
@@ -427,7 +428,7 @@ export const Jackalope = forwardRef<EntityType, JackalopeProps>(({
     // Main update - directly updates both the visual model and physics
     useFrame((state, delta) => {
         // Early return if refs aren't ready
-        if (!jackalopeRef.current?.rigidBody) return
+        if (rapier.isPaused || !jackalopeRef.current?.rigidBody || !characterController.current) return
 
         // Check for respawn effect visual trigger
         if (respawnEffectRef.current) {
@@ -640,7 +641,7 @@ export const Jackalope = forwardRef<EntityType, JackalopeProps>(({
         const hasMovementInput = Math.abs(inputDir.x) > 0.1 || Math.abs(inputDir.z) > 0.1
         
         // Check if we're on the ground (moved up)
-        const groundCheck = characterController.current.computedGrounded()
+        const groundCheck = caughtLanding.current || characterController.current.computedGrounded()
         
         if (hasMovementInput) {
             // Calculate speed
@@ -751,13 +752,21 @@ export const Jackalope = forwardRef<EntityType, JackalopeProps>(({
         }
         
         // Check for valid collision movement
-        if (!riding) characterController.current.computeColliderMovement(collider, movement, rapier.rapier.QueryFilterFlags.EXCLUDE_SENSORS)
+        if (!riding) {
+            syncJackalopeCollider(rapier.world, rigidBody, collider, position.current)
+            characterController.current.computeColliderMovement(collider, movement, rapier.rapier.QueryFilterFlags.EXCLUDE_SENSORS)
+        }
         const safeMovement = riding ? movement : characterController.current.computedMovement()
         
         // Apply the safe movement to our position
-        position.current.x += safeMovement.x
-        position.current.y += safeMovement.y
-        position.current.z += safeMovement.z
+        targetPosition.copy(position.current).add(safeMovement)
+        const landing = valley && !riding ? missedLandingY(valley, position.current, targetPosition) : null
+        caughtLanding.current = landing !== null
+        if (landing !== null) {
+            targetPosition.y = landing
+            velocity.current.y = Math.max(0, velocity.current.y)
+        }
+        position.current.copy(targetPosition)
 
         // Remote movement capsules provide close contact; combat sensors never push players.
 
@@ -780,7 +789,7 @@ export const Jackalope = forwardRef<EntityType, JackalopeProps>(({
         // position/contact plus locomotion state; the lookout never reads movement keys.
         lifeguardMotion.x = position.current.x; lifeguardMotion.y = position.current.y; lifeguardMotion.z = position.current.z
         lifeguardMotion.at = performance.now(); lifeguardMotion.sprint = !!isSprinting
-        lifeguardMotion.grounded = characterController.current.computedGrounded() && !isJumping
+        lifeguardMotion.grounded = (caughtLanding.current || characterController.current.computedGrounded()) && !isJumping
         lifeguardMotion.autoHop = isHopping.current && !isJumping
         lifeguardMotion.swimming = swimming; lifeguardMotion.riding = !!riding
         lifeguardMotion.enabled = adventureMode && !isRespawning && !combatDead
@@ -1047,7 +1056,7 @@ export const Jackalope = forwardRef<EntityType, JackalopeProps>(({
                         name="jackalope-player"
                     >
                         <object3D name="jackalope" />
-                        <CapsuleCollider args={[CHARACTER_CAPSULE.halfHeight, CHARACTER_CAPSULE.radius]} position={[0, -0.65, 0]} sensor />
+                        <CapsuleCollider args={[CHARACTER_CAPSULE.halfHeight, CHARACTER_CAPSULE.radius]} position={[0, JACKALOPE_CAPSULE_Y, 0]} sensor />
                     </RigidBody>
                 </Component>
             </Entity>

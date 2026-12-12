@@ -7,11 +7,45 @@ import * as THREE from 'three'
 const require = createRequire(import.meta.url)
 const RAPIER = require('../node_modules/@react-three/rapier/node_modules/@dimforge/rapier3d-compat/rapier.cjs.js')
 await RAPIER.init()
-const compiled = await build({stdin:{contents:`export * from './src/game/adventure-caves';export * from './src/game/terrain/level-document';`,resolveDir:process.cwd()},bundle:true,format:'esm',platform:'node',write:false})
-const { createCaveGeometries, cutCaveMouth, caveLayout, caveFloorAt, caveCeilingAt, caveWaterSurfaceAt, containsCave, normalizeTerrainLevel, createTerrainLevel, TERRAIN_SIZE, TERRAIN_SEGMENTS, terrainHeightAtVertex, terrainVertexIndex } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const compiled = await build({stdin:{contents:`export * from './src/game/adventure-landing';export * from './src/game/adventure-caves';export * from './src/game/terrain/level-document';`,resolveDir:process.cwd()},bundle:true,format:'esm',platform:'node',write:false})
+const { missedLandingY, createCaveGeometries, cutCaveMouth, caveLayout, caveFloorAt, caveCeilingAt, caveWaterSurfaceAt, containsCave, normalizeTerrainLevel, createTerrainLevel, TERRAIN_SIZE, TERRAIN_SEGMENTS, terrainHeightAtVertex, terrainVertexIndex } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 const savedPath = new URL('./fixtures/adventure-valley.json', import.meta.url)
 const savedBytes = readFileSync(savedPath, 'utf8')
 const savedLevel = () => normalizeTerrainLevel(JSON.parse(savedBytes))
+
+test('missed landings recover on the right floor without sealing either entrance or the lake', () => {
+  const level = savedLevel()
+  for (const [x, z] of [[0, 0], [0, -26], [0, -90], [0, -125], [0, -155], [-6, -176], [0, -193]]) {
+    const floor = caveFloorAt(level, x, z)
+    const from = { x, y: floor + 2.1, z }
+    assert.equal(missedLandingY(level, from, { x, y: floor + 1.95, z }), null)
+    assert.equal(missedLandingY(level, from, { x, y: floor + 4, z }), null)
+    const recovered = missedLandingY(level, from, { x, y: floor - 2, z })
+    assert.ok(Math.abs(recovered - floor - 1.95) < .0001, 'correct cave depth at ' + z)
+  }
+  for (const z of [0, -193]) {
+    assert.equal(missedLandingY(level, { x: 0, y: 100, z }, { x: 0, y: -1, z }), null)
+  }
+  const { waterLevel } = caveLayout(level)
+  assert.equal(missedLandingY(level, { x: 0, y: waterLevel, z: -125 }, { x: 0, y: waterLevel - 5, z: -125 }), null)
+  const edge = { x: 401, y: -30, z: 0 }
+  assert.equal(missedLandingY(level, edge, edge), null)
+})
+
+test('a fast fall above a chamber lands on the actual sculpted surface, not the cave floor', () => {
+  const level = savedLevel()
+  const surface = terrainGeometry(level)
+  surface.rotateX(-Math.PI / 2); surface.translate(0, -.02, 0)
+  const ground = mesh(surface)
+  for (const [x, z] of [[7, 0], [-5, -178], [3, -193], [-100, 10], [321, 7], [378, 5]]) {
+    const y = at([ground], x, z)
+    const from = { x: x - .1, y: y + 4, z }
+    const recovered = missedLandingY(level, from, { x, y: y - 10, z })
+    assert.ok(Math.abs(recovered - y - 1.95) < .0001, 'terrain landing at ' + x + ',' + z)
+    assert.equal(missedLandingY(level, from, { x, y: y + 2, z }), null)
+  }
+  surface.dispose(); ground.material.dispose()
+})
 function terrainGeometry(level) {
  const g=new THREE.PlaneGeometry(TERRAIN_SIZE,TERRAIN_SIZE,TERRAIN_SEGMENTS,TERRAIN_SEGMENTS)
  for(let i=0;i<g.attributes.position.count;i++)g.attributes.position.setZ(i,terrainHeightAtVertex(level,i%(TERRAIN_SEGMENTS+1),Math.floor(i/(TERRAIN_SEGMENTS+1))))
