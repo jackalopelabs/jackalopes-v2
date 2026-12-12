@@ -14,6 +14,10 @@ export class ColoredParts {
     this.parts.push(part)
   }
 
+  mergeIfPresent() {
+    return this.parts.length ? this.merge() : undefined
+  }
+
   merge() {
     const geometry = mergeGeometries(this.parts, false)!
     this.parts.forEach(part => part.dispose())

@@ -11,14 +11,87 @@ import { surpriseToy, wrappedBox } from './present-models'
 const confettiColors = ['#ff5272', '#ffdb48', '#21f7dc', '#fff4d3', '#fa87ff']
 const pieces = 32
 
+/** Local prop motion inherits the toy's dance, camera heading and pop-out scale. */
+function animateExtraToy(toy: Present['toy'], friend: THREE.Mesh, prop: THREE.Mesh, t: number) {
+  const turn = Math.PI * 2
+  const beat = Math.sin(t * 5)
+  switch (toy) {
+    case 'axolotl': {
+      const hop = Math.abs(Math.sin(t * 2.8))
+      friend.position.y += .55 * hop
+      friend.rotation.z = .19 * Math.sin(t * 2.8)
+      prop.position.y = .523 + .45 * (1 - hop) ** 3
+      prop.rotation.z = -.24 * beat
+      prop.rotation.y = t * 2
+      break
+    }
+    case 'octopus': {
+      // The pizza flips once in the air and lands back on the tentacle.
+      const toss = THREE.MathUtils.clamp((t % 1.8 - .41) / 1.2, 0, 1)
+      friend.rotation.z = .095 * beat
+      friend.position.y += .145 * Math.sin(t * 3.5)
+      prop.position.set(-.801, .112 + 4.6 * toss * (1 - toss), .382)
+      prop.rotation.x = .4 + turn * THREE.MathUtils.smoothstep(toss, .08, .92)
+      prop.rotation.y = t * 3
+      break
+    }
+    case 'pancakes': {
+      const bounce = Math.abs(Math.sin(t * 3.9))
+      friend.scale.y *= 1 + .15 * beat
+      friend.position.y += .178 * bounce
+      friend.rotation.z = .177 * Math.sin(t * 3.9)
+      prop.position.y = .462 + bounce * .48
+      prop.rotation.z = Math.PI * THREE.MathUtils.smoothstep((t * 3.9) % Math.PI, .3, Math.PI - .3)
+      prop.rotation.y = .37
+      break
+    }
+    case 'kittycorn':
+      friend.position.y += .26 * Math.sin(t * 3)
+      friend.rotation.z = .12 * beat + turn * THREE.MathUtils.smoothstep(t % 3.2, 1.36, 2.29)
+      prop.rotation.set(.34, 2.6 * t, 0)
+      break
+    case 'penguin': {
+      const jets = .5 + .5 * Math.sin(t * 3.5)
+      friend.position.y += .86 * jets
+      friend.rotation.z = .28 * Math.cos(t * 1.75)
+      friend.position.x = -.227 * Math.sin(t * 1.75)
+      prop.position.y = -.46
+      prop.scale.y = .9 + .36 * Math.cos(t * 3.5) + .18 * Math.sin(t * 27)
+      break
+    }
+    case 'saucer':
+      friend.position.x = .34 * Math.sin(t * 2.25)
+      friend.position.y += .295 * Math.sin(t * 4.5)
+      friend.rotation.z = -.24 * Math.cos(t * 2.25)
+      prop.rotation.y = t * 4.5
+      break
+    case 'banana':
+      friend.rotation.z = .26 * beat
+      friend.position.y += .16 * Math.abs(beat)
+      friend.rotation.y += .38 * Math.sin(t * 2.5)
+      prop.rotation.y = t * 6
+      break
+    case 'dino': {
+      const spin = THREE.MathUtils.smoothstep(t % 2.85, .85, 2.15)
+      friend.rotation.y += 2 * turn * spin
+      friend.position.y += .57 * Math.sin(Math.PI * spin)
+      friend.rotation.z = .144 * Math.sin(t * 2.2)
+      prop.rotation.y = -t * .7
+      prop.scale.x = prop.scale.z = 1 + .16 * Math.sin(Math.PI * spin)
+      break
+    }
+  }
+}
+
 function Gift({ gift, opened, index, selected }: {
   gift: Present; opened: readonly number[]; index: number; selected: boolean
 }) {
   const { x, z, height, toy } = gift
-  const model = useMemo(() => ({ ...wrappedBox(gift), toy: surpriseToy(toy) }), [gift, toy])
-  useEffect(() => () => Object.values(model).forEach(part => part.dispose()), [model])
+  const model = useMemo(() => ({ ...wrappedBox(gift), ...surpriseToy(toy) }), [gift, toy])
+  useEffect(() => () => Object.values(model).forEach(part => part?.dispose()), [model])
   const lid = useRef<THREE.Mesh>(null)
   const surprise = useRef<THREE.Mesh>(null)
+  const accessory = useRef<THREE.Mesh>(null)
   const confetti = useRef<THREE.InstancedMesh>(null)
   const piece = useMemo(() => new THREE.Object3D(), [])
   const reduced = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)'), [])
@@ -58,6 +131,10 @@ function Gift({ gift, opened, index, selected }: {
     friend.scale.setScalar(rise)
     friend.position.set(0, height + rise * 1.63, rise * .52)
     friend.rotation.set(0, Math.atan2(camera.position.x - x, camera.position.z - z), 0)
+    if (accessory.current) {
+      // Keep the props posed on their toys even when reduced motion is enabled.
+      animateExtraToy(toy, friend, accessory.current, still ? 0 : t)
+    }
     if (!still) {
       const beat = Math.sin(t * 5)
       switch (toy) {
@@ -112,8 +189,11 @@ function Gift({ gift, opened, index, selected }: {
       <ringGeometry args={[gift.width * .71, gift.width * .71 + .053, 40]} />
       <meshBasicMaterial color="#ffe082" toneMapped={false} />
     </mesh>}
-    <mesh name="toy" ref={surprise} geometry={model.toy} visible={false}>
+    <mesh name="toy" ref={surprise} geometry={model.body} visible={false}>
       <meshStandardMaterial vertexColors roughness={.62} />
+      {model.accessory && <mesh ref={accessory} geometry={model.accessory}>
+        <meshStandardMaterial vertexColors roughness={.55} />
+      </mesh>}
     </mesh>
     <instancedMesh ref={confetti} args={[undefined, undefined, pieces]} visible={false} frustumCulled={false}>
       <boxGeometry args={[.064, .14, .012]} />

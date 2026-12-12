@@ -56,3 +56,22 @@ test('other actions and malformed events leave every gift wrapped', () => {
   assert.ok(opened.every(time => time === -Infinity))
   assert.ok(receive(unwrap(1, 'a'), 0))
 })
+
+test('all twelve toys have distinct gifts and valid geometry, including the moving props', async () => {
+  const models = await build({
+    entryPoints: ['src/game/present-models.ts'],
+    bundle: true, format: 'esm', platform: 'node', write: false,
+  })
+  const { surpriseToy } = await import('data:text/javascript;base64,' + Buffer.from(models.outputFiles[0].contents).toString('base64'))
+  assert.equal(new Set(PRESENTS.map(p => p.toy)).size, PRESENTS.length)
+  assert.ok(PRESENTS.length >= 12)
+  for (const { toy } of PRESENTS) {
+    const { body, accessory } = surpriseToy(toy)
+    for (const mesh of accessory ? [body, accessory] : [body]) {
+      mesh.computeBoundingSphere()
+      assert.ok(mesh.boundingSphere.radius > 0 && mesh.boundingSphere.radius < 2, toy)
+      assert.equal(mesh.attributes.position.count, mesh.attributes.color.count)
+      mesh.dispose()
+    }
+  }
+})

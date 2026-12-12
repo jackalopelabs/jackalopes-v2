@@ -13,6 +13,8 @@ import { createGalaxyMaterial, createPartyRGBMaterial, createPartyStarGeometry,
 import { useCaveAtmosphere } from './CaveAtmosphere'
 import { HotTubPartySteam } from './HotTubPartySteam'
 import { createPartyBeamGlow } from './party-beam-glow'
+import { createPartyMusic } from './cave-party-music'
+import partyTrack from '../assets/audio/jackalope-jingle-hop.mp3'
 
 type PartyPeer = ReturnType<typeof createCavePartyPeer>
 type PartyNetwork = {
@@ -56,6 +58,14 @@ export function CavePartyRoom({ level, shell, quality, reducedMotion: overrideMo
   const hintAnchor = useRef<THREE.Group>(null)
   const [osReduced, setOsReduced] = useState(false)
   const latch = useMemo(createPartySwitchLatch, [])
+  const music = useRef<ReturnType<typeof createPartyMusic>>()
+  useEffect(() => {
+    const player = createPartyMusic(partyTrack)
+    music.current = player
+    return () => { player.dispose(); music.current = undefined }
+  }, [])
+  // Older clients can send an ON state with no playback timestamp.
+  const localStart = useMemo(() => on ? Date.now() : undefined, [on])
   const peer = useMemo(() => createCavePartyPeer(`party-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     event => manager.current?.sendMessage({ type: 'game_event', event }),
     () => manager.current?.getPlayerId(), state => setOn(state.on)), [])
@@ -115,6 +125,7 @@ export function CavePartyRoom({ level, shell, quality, reducedMotion: overrideMo
     const inRange = floor !== null && !!globals.__localPlayerPosition && canUsePartySwitch(floor, globals.__localPlayerPosition)
     const down = !!globals.__localPlayerInteract || !!getActiveGamepad()?.buttons[2]?.pressed
     if (latch(down, inRange, document.visibilityState === 'visible')) peer.set(!peer.state.on)
+    music.current?.update(level, globals.__localPlayerPosition, peer.state.on ? peer.state.startedAt ?? localStart : undefined)
     if (inRange !== nearRef.current) { nearRef.current = inRange; setNear(inRange) }
   })
   if (floor === null) return null
@@ -139,7 +150,7 @@ export function CavePartyRoom({ level, shell, quality, reducedMotion: overrideMo
       <div role="status" data-testid="cave-party-prompt" style={{ position: 'absolute', bottom: 124, left: '50%',
         transform: 'translateX(-50%)', whiteSpace: 'nowrap', borderRadius: 12, padding: '10px 16px',
         background: '#17152beb', color: '#e5e0ff', font: '13px system-ui' }}>
-        <strong>PARTY / SLEEP</strong><div>{on ? 'Sleep · turn party OFF' : 'Party · turn lights ON'} · F / X (□) · Touch Use</div>
+        <strong>PARTY / SLEEP</strong><div>{on ? 'Lights & music OFF' : 'Lights & music ON'} · F / X (□) · Touch Use</div>
       </div>
     </Html></group>}
   </group>

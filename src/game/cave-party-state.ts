@@ -1,5 +1,5 @@
 /** Independent room register. Logical versions avoid client clock skew; actor breaks ties. */
-export type CavePartyState = { on: boolean; revision: number; actor: string }
+export type CavePartyState = { on: boolean; revision: number; actor: string; startedAt?: number }
 export const INITIAL_CAVE_PARTY: CavePartyState = { on: false, revision: 0, actor: '' }
 export const PARTY_EVENTS = { set: 'cave_party_set', request: 'cave_party_request', snapshot: 'cave_party_snapshot' } as const
 
@@ -9,7 +9,11 @@ export function applyCavePartyState(current: CavePartyState, candidate: unknown)
   if (typeof next.on !== 'boolean' || !Number.isSafeInteger(next.revision) || next.revision < 1 ||
     typeof next.actor !== 'string' || !next.actor || next.actor.length > 120) return current
   if (next.revision < current.revision || (next.revision === current.revision && next.actor <= current.actor)) return current
-  return { on: next.on, revision: next.revision, actor: next.actor }
+  // Playback time travels in late-join snapshots, but never decides whose switch update wins.
+  const result: CavePartyState = { on: next.on, revision: next.revision, actor: next.actor }
+  if (next.on && typeof next.startedAt === 'number' && Number.isSafeInteger(next.startedAt) && next.startedAt > 0)
+    result.startedAt = next.startedAt
+  return result
 }
 
 type PartyEvent = { event_type: string; state?: unknown; target?: string; player?: string }
@@ -25,7 +29,7 @@ export function createCavePartyPeer(actor: string, send: (event: PartyEvent) => 
     get state() { return state },
     set(on: boolean) {
       if (state.on === on || state.revision >= Number.MAX_SAFE_INTEGER) return
-      accept({ on, revision: state.revision + 1, actor })
+      accept({ on, revision: state.revision + 1, actor, startedAt: on ? Date.now() : undefined })
       send({ event_type: PARTY_EVENTS.set, state })
     },
     request() { send({ event_type: PARTY_EVENTS.request }) },

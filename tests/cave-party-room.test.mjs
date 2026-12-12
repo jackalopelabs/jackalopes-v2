@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { build } from 'esbuild'
 import * as THREE from 'three'
-const compiled = await build({ stdin: { contents: `export * from './src/game/cave-party-state'; export * from './src/game/cave-party-room'; export * from './src/game/cave-party-materials'; export * from './src/game/adventure-caves'; export * from './src/game/terrain/level-document'; export { canUseSaunaDoor } from './src/game/cave-sauna'; export * from './src/game/cave-steam';`, resolveDir: process.cwd() }, bundle: true, format: 'esm', platform: 'node', write: false })
+const compiled = await build({ stdin: { contents: `export * from './src/game/cave-party-state'; export * from './src/game/cave-party-music'; export * from './src/game/cave-party-room'; export * from './src/game/cave-party-materials'; export * from './src/game/adventure-caves'; export * from './src/game/terrain/level-document'; export { canUseSaunaDoor } from './src/game/cave-sauna'; export * from './src/game/cave-steam';`, resolveDir: process.cwd() }, bundle: true, format: 'esm', platform: 'node', write: false })
 const { INITIAL_CAVE_PARTY, PARTY_EVENTS, applyCavePartyState, createCavePartyPeer, createPartySwitchLatch,
-  stepPartyBlend, PARTY_SWITCH, PARTY_FRONT_Z, PARTY_BALLOONS, partyQualityBudget, canUsePartySwitch, isPartyAir,
+  partyMusicGain, partyMusicOffset, stepPartyBlend, PARTY_SWITCH, PARTY_FRONT_Z, PARTY_BALLOONS, partyQualityBudget, canUsePartySwitch, isPartyAir,
   createPartyProjectionGeometry, createPartyAccentGeometry, partyBeamFraction, createPartyStarGeometry,
   createTerrainLevel, createCaveGeometries, caveFloorAt, canUseSaunaDoor, createCaveSteamGeometry, createCaveSteamMaterial } =
   await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
@@ -130,4 +130,36 @@ test('OFF reaches zero with modest frame-independent fades; shared normal steam 
   assert.equal(material.uniforms.amount.value, 1); assert.equal(material.uniforms.rise.value, 1.65)
   assert.equal(material.uniforms.waterHeight.value, 1.02)
   steam.dispose(); material.dispose()
+})
+
+test('a late joiner resumes the party song in phase and Sleep clears its start time', () => {
+  const relay = relayFixture(), host = relay.join('host')
+  host.set(true)
+  relay.deliver()
+  const start = host.state.startedAt
+  assert.ok(Number.isSafeInteger(start))
+  const late = relay.join('late')
+  late.request()
+  relay.deliver()
+  assert.equal(late.state.startedAt, start)
+  assert.equal(partyMusicOffset(late.state.startedAt, start + 82500, 80), 2.5)
+  assert.equal(partyMusicOffset(start, start - 100, 80), 0)
+  late.set(false)
+  relay.deliver()
+  assert.equal(host.state.startedAt, undefined)
+  assert.equal(host.state.on, false)
+})
+
+test('the medley honors local volume and fades before the lake or surface', () => {
+  const settings = { masterVolume: 1, musicVolume: 1, muteAll: false }
+  const player = { x: -8, y: floor + 2, z: -184 }
+  const full = partyMusicGain(level, player, settings)
+  assert.ok(full > 0 && full < 1)
+  assert.equal(partyMusicGain(level, player, { ...settings, masterVolume: .5 }), full / 2)
+  assert.equal(partyMusicGain(level, player, { ...settings, muteAll: true }), 0)
+  assert.equal(partyMusicGain(level, player, { ...settings, musicVolume: 0 }), 0)
+  assert.equal(partyMusicGain(level, { ...player, z: PARTY_FRONT_Z + 8 }, settings), full / 2)
+  assert.equal(partyMusicGain(level, { ...player, z: -130 }, settings), 0)
+  assert.equal(partyMusicGain(level, { ...player, y: 40 }, settings), 0)
+  assert.equal(partyMusicGain(level, undefined, settings), 0)
 })

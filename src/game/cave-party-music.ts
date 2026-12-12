@@ -1,0 +1,99 @@
+import * as THREE from 'three'
+import { caveAirWeight } from './cave-atmosphere'
+import { PARTY_FRONT_Z, type PartyPoint } from './cave-party-room'
+import type { TerrainLevelDocument } from './terrain/level-document'
+
+type Volume = { masterVolume: number; musicVolume: number; muteAll: boolean }
+const clamp = (value: number) => Number.isFinite(value) ? THREE.MathUtils.clamp(value, 0, 1) : 0
+
+export function partyMusicGain(level: TerrainLevelDocument, player: PartyPoint | undefined, settings: Volume) {
+  if (!player || settings.muteAll || player.z >= PARTY_FRONT_Z + 16) return 0
+  const distance = THREE.MathUtils.smoothstep(PARTY_FRONT_Z + 16 - player.z, 0, 16)
+  return .46 * clamp(settings.masterVolume) * clamp(settings.musicVolume) * distance * caveAirWeight(level, player)
+}
+
+export function partyMusicOffset(startedAt: number, now: number, duration: number) {
+  return Math.max(0, now - startedAt) / 1000 % duration
+}
+
+/** Share the game's audio context and load the loop only when someone can hear it. */
+export function createPartyMusic(url: string) {
+  let settings: Volume = { masterVolume: 1, musicVolume: .7, muteAll: false }
+  try {
+    settings = { ...settings, ...window.__soundManager?.getSettings(), ...JSON.parse(localStorage.getItem('audioSettings') || '{}') }
+  } catch { /* Storage may be disabled. */ }
+  let context: AudioContext | undefined
+  let buffer: AudioBuffer | undefined
+  let playing: { source: AudioBufferSourceNode; gain: GainNode; startedAt: number; volume: number } | undefined
+  let loading = false, retryAt = 0
+  const abort = new AbortController()
+  const unlock = () => {
+    try {
+      context ??= THREE.AudioContext.getContext()
+      if (context.state === 'suspended') void context.resume().catch(() => {})
+    } catch { /* Allow the lights to work without audio support. */ }
+  }
+  const load = async (ctx: AudioContext) => {
+    loading = true
+    try {
+      const response = await fetch(url, { signal: abort.signal })
+      if (!response.ok) throw new Error('Party music unavailable')
+      buffer = await ctx.decodeAudioData(await response.arrayBuffer())
+    } catch {
+      retryAt = performance.now() + 15000
+    } finally {
+      loading = false
+    }
+  }
+  const stop = () => {
+    if (!playing) return
+    const { gain, source } = playing
+    playing = undefined
+    const now = gain.context.currentTime
+    gain.gain.setTargetAtTime(0, now, .035)
+    source.stop(now + .18)
+  }
+  const changed = (event: Event) => {
+    settings = { ...settings, ...(event as CustomEvent<Partial<Volume>>).detail }
+    if (settings.muteAll || !settings.masterVolume || !settings.musicVolume) stop()
+  }
+  const visibility = () => { if (document.hidden) stop() }
+  const gestures = ['pointerdown', 'keydown', 'touchend']
+  for (const event of gestures) window.addEventListener(event, unlock)
+  if (navigator.userActivation?.hasBeenActive) unlock()
+  window.addEventListener('audioSettingsChanged', changed)
+  document.addEventListener('visibilitychange', visibility)
+  return {
+    update(level: TerrainLevelDocument, player: PartyPoint | undefined, startedAt: number | undefined) {
+      if (!startedAt || document.hidden || !context || context.state !== 'running') return stop()
+      const volume = partyMusicGain(level, player, settings)
+      if (!volume) return stop()
+      if (!buffer) {
+        if (!loading && performance.now() >= retryAt) void load(context)
+        return
+      }
+      if (playing?.startedAt !== startedAt) {
+        stop()
+        const gain = context.createGain(), source = context.createBufferSource()
+        gain.gain.value = 0
+        source.buffer = buffer
+        source.loop = true
+        source.connect(gain).connect(context.destination)
+        source.onended = () => { source.disconnect(); gain.disconnect() }
+        source.start(0, partyMusicOffset(startedAt, Date.now(), buffer.duration))
+        playing = { source, gain, startedAt, volume: 0 }
+      }
+      if (playing.volume !== volume) {
+        playing.gain.gain.setTargetAtTime(volume, context.currentTime, .09)
+        playing.volume = volume
+      }
+    },
+    dispose() {
+      stop()
+      abort.abort()
+      for (const event of gestures) window.removeEventListener(event, unlock)
+      window.removeEventListener('audioSettingsChanged', changed)
+      document.removeEventListener('visibilitychange', visibility)
+    },
+  }
+}
