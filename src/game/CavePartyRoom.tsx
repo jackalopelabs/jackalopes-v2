@@ -14,7 +14,7 @@ import { useCaveAtmosphere } from './CaveAtmosphere'
 import { HotTubPartySteam } from './HotTubPartySteam'
 import { createPartyBeamGlow } from './party-beam-glow'
 import { createPartyMusic } from './cave-party-music'
-import partyTrack from '../assets/audio/jackalope-jingle-hop.mp3'
+import partyTrack from '../assets/audio/rockin-around-the-christmas-tree.mp3'
 
 type PartyPeer = ReturnType<typeof createCavePartyPeer>
 type PartyNetwork = {
