@@ -11,7 +11,7 @@ const compiled = await build({
   `, resolveDir: process.cwd() },
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
-const { songBeat, createDanceClock, updateDanceClock, giftsBusy, ENTRANCE, danceToy,
+const { ROCKIN_MS, PLAYLIST_MS, songBeat, createDanceClock, updateDanceClock, giftsBusy, ENTRANCE, danceToy,
   DANCE_SLOTS, FLOOR_X, FLOOR_Z, PRESENTS, soloAmount } =
   await import('data:text/javascript;base64,' + Buffer.from(compiled.outputFiles[0].contents).toString('base64'))
 
@@ -35,7 +35,13 @@ test('playback, mute, late join and loop use one timeline without relaunching th
   updateDanceClock(late, start + 62010, start)
   assert.equal(late.beat, clock.beat)
   assert.equal(late.entrance, ENTRANCE)
-  updateDanceClock(clock, start + 128801 + 7450, start)
+  updateDanceClock(clock, start + ROCKIN_MS + 8540, start)
+  assert.equal(clock.beat, 16)
+  assert.equal(clock.pulse, 1)
+  updateDanceClock(late, start + ROCKIN_MS + 63400, start, (ROCKIN_MS + 63400) / 1000)
+  assert.equal(late.beat, 140)
+  assert.equal(late.entrance, ENTRANCE)
+  updateDanceClock(clock, start + PLAYLIST_MS + 7450, start)
   assert.equal(clock.beat, 16)
   assert.equal(clock.entrance, ENTRANCE)
   updateDanceClock(clock, clock.lastFrame + 50)

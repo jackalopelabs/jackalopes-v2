@@ -11,20 +11,36 @@ const BARS = [
   103180, 104880, 106585, 108300, 110010, 111720, 113420, 115150, 116830, 118565, 120270, 121895,
 ]
 const FINAL_HIT = 122660
-const LOOP_MS = 128801
+export const ROCKIN_MS = 128801
+export const SNOW_MS = 116332
+export const PLAYLIST_MS = ROCKIN_MS + SNOW_MS
+
+// Four-beat downbeats measured from Dean Martin's recording, through the last accent.
+const SNOW_BARS = [
+  1355, 3175, 4900, 6720, 8540, 10275, 12045, 13815, 15575, 17325, 19095, 20850,
+  22640, 24400, 26160, 27915, 29715, 31485, 33285, 35070, 36920, 38650, 40450, 42195,
+  43965, 45730, 47490, 49240, 51070, 52800, 54575, 56320, 58100, 59860, 61640, 63400,
+  65225, 67030, 68825, 70620, 72405, 74180, 75975, 77700, 79470, 81230, 82985, 84710,
+  86465, 88250, 89965, 91740, 93525, 95255, 97020, 98810, 100590, 102330, 104090,
+  105905, 107730, 109540, 111335, 113150,
+]
 
 export function songBeat(ms: number) {
-  if (ms < BARS[0]) return 0
-  const last = BARS.length - 1
-  if (ms >= FINAL_HIT) return 286 + 2 * (ms - FINAL_HIT) / (LOOP_MS - FINAL_HIT)
-  if (ms >= BARS[last]) return 284 + 2 * (ms - BARS[last]) / (FINAL_HIT - BARS[last])
+  const snow = ms >= ROCKIN_MS
+  const bars = snow ? SNOW_BARS : BARS
+  if (snow) ms -= ROCKIN_MS
+  if (ms < bars[0]) return 0
+  const last = bars.length - 1
+  if (snow && ms >= bars[last]) return 4 * last
+  if (ms >= FINAL_HIT) return 286 + 2 * (ms - FINAL_HIT) / (ROCKIN_MS - FINAL_HIT)
+  if (ms >= bars[last]) return 284 + 2 * (ms - bars[last]) / (FINAL_HIT - bars[last])
   let lo = 0, hi = last
   while (hi > lo + 1) {
     const mid = (lo + hi) >> 1
-    if (ms < BARS[mid]) hi = mid
+    if (ms < bars[mid]) hi = mid
     else lo = mid
   }
-  return 4 * (lo + (ms - BARS[lo]) / (BARS[hi] - BARS[lo]))
+  return 4 * (lo + (ms - bars[lo]) / (bars[hi] - bars[lo]))
 }
 
 // The center gap in the front line is for the players. Slots run left to right.
@@ -63,9 +79,11 @@ export function updateDanceClock(clock: DanceClock, now: number, start?: number,
     return
   }
   const elapsed = Math.max(0, now - start)
-  const ms = playhead === undefined ? elapsed % LOOP_MS : playhead * 1000
+  const ms = (playhead === undefined ? elapsed : playhead * 1000) % PLAYLIST_MS
   clock.active = true
   clock.entrance = Math.min(ENTRANCE, elapsed / 1000)
   clock.beat = songBeat(ms)
-  clock.pulse = ms < BARS[0] || ms > FINAL_HIT + 450 ? 0 : (.5 + .5 * Math.cos(clock.beat * 2 * Math.PI)) ** 2
+  const inSong = ms < ROCKIN_MS ? ms >= BARS[0] && ms <= FINAL_HIT + 450 :
+    ms - ROCKIN_MS >= SNOW_BARS[0] && ms - ROCKIN_MS <= SNOW_BARS[SNOW_BARS.length - 1]
+  clock.pulse = inSong ? (.5 + .5 * Math.cos(clock.beat * 2 * Math.PI)) ** 2 : 0
 }

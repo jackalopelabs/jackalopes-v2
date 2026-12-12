@@ -9,7 +9,6 @@ import type { SharkSwimmer } from './water-sharks'
 export { SANTA_LAP, SANTA_RIDE, SANTA_ARRIVAL } from './santa-timing'
 export const SANTA_ID = 'sneaky-santa'
 export const SANTA_SPIN = 1650
-export const SANTA_BREACH = 930
 
 // Seconds after the slide, x, z. The gap alongside the sauna leads straight
 // into the aisle between the two rows of dancing critters.
@@ -55,39 +54,39 @@ export function santaRoute(level: TerrainLevelDocument, now: number, party = INI
     yaw: dancing ? 0 : paused ? (x > 0 ? -.65 : .65) : Math.atan2(dx, dz) }
 }
 
-export type SantaCatch = { shark: number; at: number }
+export type SantaKiss = { shark: number; at: number }
 export type Santa = ReturnType<typeof createSanta>
 
 export function createSanta(level: TerrainLevelDocument) {
   let party = INITIAL_CAVE_PARTY
-  let caught: SantaCatch | undefined
+  let greeted: SantaKiss | undefined
   let taggedAt = -Infinity
   const trip = (now: number) => Math.floor((now - (party.santaStart ?? 0)) / SANTA_LAP)
   const route = (now: number) => santaRoute(level, now, party)
-  function catchAt(now: number) {
-    return caught && trip(caught.at) === trip(now) ? caught : undefined
+  function kissAt(now: number) {
+    return greeted && trip(greeted.at) === trip(now) ? greeted : undefined
   }
   return {
-    catchAt, route,
+    kissAt, route,
     syncParty(state: CavePartyState) {
       if (state === party) return
       party = state
-      if (party.on) caught = undefined
+      if (party.on) greeted = undefined
     },
     get taggedAt() { return taggedAt },
-    reset() { caught = undefined; taggedAt = -Infinity },
-    available(now: number) { return !catchAt(now) && now - taggedAt >= SANTA_SPIN },
+    reset() { greeted = undefined; taggedAt = -Infinity },
+    available(now: number) { return now - taggedAt >= SANTA_SPIN },
     tag(at: number) { taggedAt = at },
     swimmer(now: number): SharkSwimmer | undefined {
-      if (party.on || catchAt(now) || santaTime(now, party) < SANTA_ARRIVAL) return
+      if (party.on || kissAt(now) || santaTime(now, party) < SANTA_ARRIVAL) return
       const { x, y, z, swimming } = route(now)
       if (swimming) return { x, y: y + .65, z, enabled: true, swimming, riding: false, immune: false }
     },
-    // Snapshots repeat the catch until Santa returns. Only animate its first arrival.
-    catchOnce(event: SantaCatch, now: number) {
-      if (party.on || catchAt(now) || !Number.isSafeInteger(event.at) || event.at <= 0 || event.at > now + 1000 ||
+    // Remember one greeting per swim, even for a late joiner.
+    kissOnce(event: SantaKiss, now: number) {
+      if (party.on || kissAt(now) || !Number.isSafeInteger(event.at) || event.at <= 0 || event.at > now + 1000 ||
         trip(event.at) !== trip(now) || !route(event.at).swimming) return false
-      caught = { shark: event.shark, at: event.at }
+      greeted = { shark: event.shark, at: event.at }
       return true
     },
   }

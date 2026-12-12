@@ -1,4 +1,5 @@
-import { SANTA_BREACH, type Santa } from './sneaky-santa'
+import { SharkKisses } from './SharkKisses'
+import type { Santa } from './sneaky-santa'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
@@ -8,14 +9,14 @@ import type { TerrainLevelDocument } from './terrain/level-document'
 import { lifeguardMotion } from './cave-lifeguard'
 import { adventureCombatState } from './adventure-combat-state'
 import { isAdventureObjectDestroyed, registerAdventureDestructible, refreshAdventureDestructions } from './adventure-destructibles'
-import { SHARK_BITE_EVENT, SHARK_SPEED, createSharkBiteGate, createSharkPeer, sharkPlayerState, type Shark, type SharkSwimmer } from './water-sharks'
+import { KISS_PAUSE_MS, SHARK_SPEED, createSharkKissGate, createSharkPeer, type Shark, type SharkSwimmer } from './water-sharks'
 
 type Network = { sendMessage(message: unknown): unknown; on(event: string, fn: (event: unknown) => void): unknown;
   off(event: string, fn: (event: unknown) => void): unknown; isReadyToSend?(): boolean }
 type Props = { level: TerrainLevelDocument; santa?: Santa; network?: Network | false;
-  sample?: () => SharkSwimmer; onBite?: (shark: number) => void }
+  sample?: () => SharkSwimmer; onKiss?: (shark: number) => void }
 
-/** One shared vertex-coloured mesh: body, fins, eyes, gills and teeth. */
+/** One shared vertex-coloured mesh: body, fins, eyes, rosy cheeks and smile. */
 function sharkGeometry() {
   const pieces: THREE.BufferGeometry[] = []
   const add = (g: THREE.BufferGeometry, color: string) => {
@@ -27,9 +28,9 @@ function sharkGeometry() {
     pieces.push(geometry)
   }
   const body = new THREE.SphereGeometry(1, 16, 10); body.scale(.66, .55, 2)
-  add(body, '#668b9d')
+  add(body, '#55acc4')
   const belly = new THREE.SphereGeometry(1, 14, 7); belly.scale(.58, .27, 1.7); belly.translate(0, -.28, .12)
-  add(belly, '#d7e5df')
+  add(belly, '#eafff8')
   const triangles = new THREE.BufferGeometry()
   triangles.setAttribute('position', new THREE.Float32BufferAttribute([
     0,.35,.1, 0,1.65,-.55, 0,.35,-1.1,
@@ -37,37 +38,40 @@ function sharkGeometry() {
     .4,-.12,.5, .42,-.14,-.6, 1.9,-.28,-.8,
     0,.05,-1.7, 0,1.25,-2.85, 0,-.05,-2.45,
     0,-.05,-1.7, 0,-.05,-2.45, 0,-.85,-2.75,
-  ], 3)); triangles.computeVertexNormals(); add(triangles, '#486c80')
+  ], 3)); triangles.computeVertexNormals(); add(triangles, '#3283a3')
   for (const side of [-1, 1]) {
-    const eye = new THREE.SphereGeometry(.115, 7, 5); eye.translate(side * .43, .15, 1.37); add(eye, '#101e2a')
-    const glint = new THREE.SphereGeometry(.035, 5, 3); glint.translate(side * .49, .19, 1.4); add(glint, '#f1ffff')
+    const eye = new THREE.SphereGeometry(.155, 12, 9); eye.translate(side * .4, .115, 1.45); add(eye, '#101e2a')
+    const glint = new THREE.SphereGeometry(.05, 8, 6); glint.translate(side * .484, .18, 1.55); add(glint, '#f1ffff')
+    const cheek = new THREE.SphereGeometry(1, 12, 8)
+    cheek.scale(.057, .078, .17).rotateY(-side * .29).translate(side * .487, -.092, 1.24)
+    add(cheek, '#ff86af')
     for (let i = 0; i < 3; i++) {
       const gill = new THREE.BoxGeometry(.016, .26, .045); gill.rotateZ(side * -.22); gill.translate(side * .65, .02, .55 - i * .18); add(gill, '#284855')
     }
   }
-  const mouth = new THREE.SphereGeometry(1, 10, 6); mouth.scale(.39, .13, .36); mouth.translate(0, -.24, 1.65); add(mouth, '#243442')
-  for (let i = 0; i < 5; i++) {
-    const tooth = new THREE.ConeGeometry(.055, .16, 3); tooth.rotateX(Math.PI); tooth.translate((i - 2) * .125, -.23, 1.86 - Math.abs(i - 2) * .04); add(tooth, '#fff5dd')
-  }
+  const smile = new THREE.CatmullRomCurve3([-1, -.75, -.5, -.25, 0, .25, .5, .75, 1].map(t => {
+    const x = .4 * t, y = -.2 + .16 * t * t
+    return new THREE.Vector3(x, y, 2 * Math.sqrt(1 - (x / .66) ** 2 - (y / .55) ** 2))
+  }))
+  add(new THREE.TubeGeometry(smile, 24, .038, 6), '#392339')
   const geometry = mergeGeometries(pieces, false)!
   pieces.forEach(g => g.dispose())
   return geometry
 }
 
-export function WaterSharks({ level, network, sample, onBite, santa }: Props) {
+export function WaterSharks({ level, network, sample, onKiss, santa }: Props) {
   const manager = useRef<Network>()
   const peer = useMemo(() => createSharkPeer(level, `shark-${Date.now()}-${Math.random().toString(36).slice(2)}`, event => {
     if (manager.current?.isReadyToSend?.() !== false) manager.current?.sendMessage({ type: 'game_event', event })
   }, santa), [level, santa])
   const homes = useMemo(() => peer.sharks.map(s => ({ ...s })), [peer])
   const displayed = useMemo(() => peer.sharks.map(s => ({ ...s })), [peer])
-  const biteGate = useMemo(createSharkBiteGate, [peer])
+  const kissGate = useMemo(createSharkKissGate, [peer])
   const geometry = useMemo(sharkGeometry, [])
   const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5,
     metalness: .08, side: THREE.DoubleSide, emissive: '#31556a', emissiveIntensity: .3 }), [])
   const time = useMemo(() => ({ value: 0 }), [])
   const meshes = useRef<(THREE.Mesh | null)[]>([])
-  const chomps = useRef<number[]>([])
   const deaths = useRef<number[]>([])
   const cueUntil = useRef(0), [notice, setNotice] = useState<string | null>(null)
   const cue = useRef<THREE.Group>(null)
@@ -76,8 +80,8 @@ export function WaterSharks({ level, network, sample, onBite, santa }: Props) {
   useEffect(() => {
     const respawn = (i: number) => {
       Object.assign(displayed[i], homes[i], { dead: false })
-      Object.assign(peer.sharks[i], homes[i], { dead: false, returnUntil: performance.now() / 1000 + 3 })
-      deaths.current[i] = 0; chomps.current[i] = 0
+      Object.assign(peer.sharks[i], homes[i], { dead: false, kissUntil: 0, returnUntil: performance.now() / 1000 + 3 })
+      deaths.current[i] = 0
     }
     const unregister = displayed.map((shown, i) => {
       const id = `water-shark-${shown.id}`, point = new THREE.Vector3()
@@ -115,21 +119,20 @@ export function WaterSharks({ level, network, sample, onBite, santa }: Props) {
     return () => { geometry.dispose(); material.dispose() }
   }, [geometry, material, time])
   useEffect(() => {
-    biteGate.reset(performance.now())
+    kissGate.reset(performance.now())
     let bound: Network | undefined
     const receive = (event: unknown) => {
-      const id = peer.receive(event, performance.now())
-      if (id !== null) chomps.current[id] = performance.now() + 700
+      peer.receive(event, performance.now())
     }
     const bind = () => {
       const next = network === false ? undefined : network || window.connectionManager
       if (next === bound) return
       bound?.off('game_event', receive); bound = next; manager.current = next
-      peer.reset(); biteGate.reset(performance.now())
+      peer.reset(); kissGate.reset(performance.now())
       bound?.on('game_event', receive)
     }
-    const reset = () => { peer.reset(); biteGate.reset(performance.now()); biteGate.protect(performance.now()) }
-    const visibility = () => { biteGate.reset(performance.now()); lastFrame.current = 0 }
+    const reset = () => { peer.reset(); kissGate.reset(performance.now()); kissGate.protect(performance.now()) }
+    const visibility = () => { kissGate.reset(performance.now()); lastFrame.current = 0 }
     bind(); const timer = setInterval(bind, 750)
     window.addEventListener('player_respawned', reset)
     window.addEventListener('jackalopesRoundReset', reset)
@@ -139,22 +142,21 @@ export function WaterSharks({ level, network, sample, onBite, santa }: Props) {
       window.removeEventListener('player_respawned', reset); window.removeEventListener('jackalopesRoundReset', reset)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [peer, network, biteGate])
-  useFrame((_, delta) => {
+  }, [peer, network, kissGate])
+  useFrame(({ camera }, delta) => {
     const now = performance.now(), visible = document.visibilityState === 'visible'
     const paused = !lastFrame.current || now - lastFrame.current > 250
     lastFrame.current = now
-    if (paused) biteGate.reset(now)
+    if (paused) kissGate.reset(now)
     const source = sampleRef.current?.() ?? {
       x: lifeguardMotion.x, y: lifeguardMotion.y, z: lifeguardMotion.z,
       enabled: lifeguardMotion.enabled && now - lifeguardMotion.at < 250,
       swimming: lifeguardMotion.swimming, riding: lifeguardMotion.riding,
-      immune: Date.now() < sharkPlayerState.immuneUntil || Date.now() < adventureCombatState.immuneUntil,
+      immune: kissGate.resting(now) || Date.now() < adventureCombatState.immuneUntil,
     }
     refreshAdventureDestructions()
     const wallTime = Date.now()
     peer.step(source, now, paused ? 0 : delta, visible, wallTime)
-    const bite = santa?.catchAt(wallTime)
     time.value = now / 1000
     const dt = Math.min(.05, Math.max(0, delta))
     for (let i = 0; i < peer.sharks.length; i++) {
@@ -175,31 +177,35 @@ export function WaterSharks({ level, network, sample, onBite, santa }: Props) {
         continue
       }
       mesh.visible = true; mesh.rotation.z = 0
-      const chomp = Math.max(0, (chomps.current[i] - now) / 700) || 0
-      const breach = bite?.shark === i ? THREE.MathUtils.clamp((wallTime - bite.at) / SANTA_BREACH, 0, 1) : 0
-      const lift = Math.sin(breach * Math.PI)
-      mesh.position.y += lift * 1.18
-      mesh.position.x += Math.sin(shown.heading) * lift * .8
-      mesh.position.z += Math.cos(shown.heading) * lift * .8
-      mesh.rotation.x = -Math.sin(chomp * Math.PI * 2) * .12 - Math.sin(breach * Math.PI * 2) * .29
-      mesh.scale.set(1, 1 + (Math.sin(chomp * Math.PI) + lift) * .14, 1)
+      const remaining = Math.max(0, (state.kissUntil ?? 0) * 1000 - now)
+      const nuzzle = Math.sin(Math.PI * Math.min(1, remaining / KISS_PAUSE_MS))
+      mesh.rotation.set(-.22 * nuzzle, shown.heading, .11 * nuzzle, 'YXZ')
+      mesh.position.y += .29 * nuzzle
+      mesh.scale.set(1, 1 + .08 * nuzzle, 1 + .13 * nuzzle)
     }
-    if (cue.current) cue.current.position.set(source.x, source.y + 2.2, source.z)
+    if (cue.current) {
+      cue.current.position.copy(camera.position)
+      cue.current.quaternion.copy(camera.quaternion)
+      cue.current.translateZ(-1)
+    }
     if (notice && now > cueUntil.current) setNotice(null)
     if (!visible || paused) return
-    const id = biteGate.tryBite(level, displayed, source, now, peer.fresh(now))
+    const id = kissGate.tryKiss(level, displayed, source, now, peer.fresh(now))
     if (id === null) return
-    chomps.current[id] = now + 700; cueUntil.current = now + 2400; setNotice('Chomp! A shark got you!')
-    peer.chomp(id, now)
-    if (onBite) onBite(id)
-    else window.dispatchEvent(new CustomEvent(SHARK_BITE_EVENT, { detail: { shark: id } }))
+    cueUntil.current = now + 2100
+    setNotice('Mwah! Shark kisses!')
+    peer.kiss(id, now)
+    onKiss?.(id)
   })
   return <group name="water-sharks" userData={{ holographicSkip: true }}>
     {displayed.map((shark: Shark, i: number) => <mesh key={shark.id} ref={el => { meshes.current[i] = el }}
       name={`water-shark-${shark.id}`} geometry={geometry} material={material} dispose={null} frustumCulled={false} />)}
-    <group ref={cue}>{notice && <Html center style={{ pointerEvents: 'none', whiteSpace: 'nowrap' }} zIndexRange={[26, 0]}>
-      <div role="status" style={{ background: '#102f47ee', color: '#e6faff', border: '2px solid #69b9cc', borderRadius: 14,
-        padding: '9px 14px', font: 'bold 14px sans-serif' }}>🦈 {notice}</div>
+    <SharkKisses sharks={peer.sharks} displayed={displayed} />
+    <group ref={cue}>{notice && <Html fullscreen calculatePosition={(_object, _camera, size) => [size.width / 2, size.height / 2]}
+      style={{ pointerEvents: 'none' }} zIndexRange={[26, 0]}>
+      <div role="status" style={{ position: 'absolute', bottom: '22%', left: '50%', transform: 'translateX(-50%)',
+        whiteSpace: 'nowrap', background: '#162946ed', color: '#fff0f7', border: '2px solid #ff91c2', borderRadius: 22,
+        padding: '9px 16px', font: 'bold 15px sans-serif' }}>🦈 {notice} {notice.startsWith('Mwah') && '💕'}</div>
     </Html>}</group>
   </group>
 }

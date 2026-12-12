@@ -1,3 +1,4 @@
+import { PLAYLIST_MS, ROCKIN_MS } from './party-dance'
 import * as THREE from 'three'
 import { caveAirWeight } from './cave-atmosphere'
 import { PARTY_FRONT_Z, type PartyPoint } from './cave-party-room'
@@ -17,15 +18,14 @@ export function partyMusicOffset(startedAt: number, now: number, duration: numbe
 }
 
 /** Share the game's audio context and load the loop only when someone can hear it. */
-export function createPartyMusic(url: string) {
+export function createPartyMusic(urls: [string, string]) {
   let settings: Volume = { masterVolume: 1, musicVolume: .7, muteAll: false }
   try {
     settings = { ...settings, ...window.__soundManager?.getSettings(), ...JSON.parse(localStorage.getItem('audioSettings') || '{}') }
   } catch { /* Storage may be disabled. */ }
   let context: AudioContext | undefined
-  let buffer: AudioBuffer | undefined
-  let playing: { source: AudioBufferSourceNode; gain: GainNode; startedAt: number; volume: number; origin: number } | undefined
-  let loading = false, retryAt = 0
+  const tracks = urls.map(url => ({ url, buffer: undefined as AudioBuffer | undefined, loading: false, retryAt: 0 }))
+  let playing: { source: AudioBufferSourceNode; gain: GainNode; startedAt: number; volume: number; origin: number; track: number } | undefined
   const abort = new AbortController()
   const unlock = () => {
     try {
@@ -33,16 +33,17 @@ export function createPartyMusic(url: string) {
       if (context.state === 'suspended') void context.resume().catch(() => {})
     } catch { /* Allow the lights to work without audio support. */ }
   }
-  const load = async (ctx: AudioContext) => {
-    loading = true
+  const load = async (ctx: AudioContext, track: typeof tracks[number]) => {
+    if (track.loading || track.buffer || performance.now() < track.retryAt) return
+    track.loading = true
     try {
-      const response = await fetch(url, { signal: abort.signal })
+      const response = await fetch(track.url, { signal: abort.signal })
       if (!response.ok) throw new Error('Party music unavailable')
-      buffer = await ctx.decodeAudioData(await response.arrayBuffer())
+      track.buffer = await ctx.decodeAudioData(await response.arrayBuffer())
     } catch {
-      retryAt = performance.now() + 15000
+      track.retryAt = performance.now() + 15000
     } finally {
-      loading = false
+      track.loading = false
     }
   }
   const stop = (): undefined => {
@@ -68,30 +69,32 @@ export function createPartyMusic(url: string) {
       if (!startedAt || document.hidden || !context || context.state !== 'running') return stop()
       const volume = partyMusicGain(level, player, settings)
       if (!volume) return stop()
-      if (!buffer) {
-        if (!loading && performance.now() >= retryAt) void load(context)
-        return
-      }
-      if (playing?.startedAt !== startedAt) {
+      // Resolve the song from the shared party epoch, including on unmute and late join.
+      const position = partyMusicOffset(startedAt, Date.now(), PLAYLIST_MS / 1000)
+      const index = position < ROCKIN_MS / 1000 ? 0 : 1
+      const offset = position - (index ? ROCKIN_MS / 1000 : 0)
+      const remaining = (index ? PLAYLIST_MS : ROCKIN_MS) / 1000 - position
+      const track = tracks[index]
+      if (remaining < 20) void load(context, tracks[1 - index])
+      if (playing?.startedAt !== startedAt || playing.track !== index) {
         stop()
+        if (!track.buffer) { void load(context, track); return }
         const gain = context.createGain(), source = context.createBufferSource()
         gain.gain.value = 0
-        source.buffer = buffer
-        source.loop = true
+        source.buffer = track.buffer
         source.connect(gain).connect(context.destination)
         source.onended = () => { source.disconnect(); gain.disconnect() }
-        const offset = partyMusicOffset(startedAt, Date.now(), buffer.duration)
         const when = context.currentTime
-        source.start(when, offset)
-        playing = { source, gain, startedAt, volume: 0, origin: when - offset }
+        source.start(when, offset, remaining)
+        playing = { source, gain, startedAt, volume: 0, origin: when - position, track: index }
       }
       if (playing.volume !== volume) {
         playing.gain.gain.setTargetAtTime(volume, context.currentTime, .09)
         playing.volume = volume
       }
-      // Follow the actual loop, including browser-specific MP3 padding and output latency.
+      // Follow the audible playhead within the full playlist.
       const audible = context.getOutputTimestamp?.().contextTime || context.currentTime
-      return Math.max(0, audible - playing.origin) % buffer.duration
+      return Math.max(0, audible - playing.origin)
     },
     dispose() {
       stop()

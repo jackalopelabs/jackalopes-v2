@@ -7,7 +7,6 @@ import { getActiveGamepad } from '../common/hooks/use-gamepad'
 import { adventureDestructibles, destroyAdventureObject, getAdventureDestructionState, applyDestroyedAdventureObjectIds, applyAdventureSharkDeaths } from './adventure-destructibles'
 import { adventureCombatState } from './adventure-combat-state'
 import { adventureSolidDistance, bindAdventureMouseFire, createAdventureFireInput } from './adventure-fire'
-import { sharkPlayerState } from './water-sharks'
 
 const RANGE = 24, PARTICLES = 128
 const validVector = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 2000)
@@ -56,7 +55,7 @@ export function AdventureCombat({ connectionManager, astronaut, playerRef }: { c
   useFrame(() => {
     const now = performance.now(), player = window.__localPlayerPosition
     const enabled = astronaut && !!player && Date.now() > adventureCombatState.deadUntil
-      && Date.now() > sharkPlayerState.caughtUntil && document.visibilityState === 'visible'
+      && document.visibilityState === 'visible'
     const trigger = (getActiveGamepad()?.buttons[7]?.value || 0) > .1
     const shooting = enabled && input.active(trigger)
     if (shooting) {

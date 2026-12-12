@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { build } from 'esbuild'
 const result = await build({ stdin: { contents: `export * from './src/game/water-sharks'; export * from './src/game/terrain/swim-speeds';export * from './src/game/adventure-caves';export * from './src/game/terrain/level-document'`, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', write: false })
 const { SHARK_SPEED, SHARK_EVENTS, SWIM_SPEED, SWIM_SPRINT_SPEED, createSharks, stepSharks, sharkHabitat, sharkCanChase,
-  createSharkBiteGate, createSharkPeer, caveLayout, normalizeTerrainLevel } = await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'))
+  createSharkKissGate, createSharkPeer, caveLayout, normalizeTerrainLevel } = await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'))
 const level = normalizeTerrainLevel(JSON.parse(readFileSync(new URL('./fixtures/adventure-valley.json', import.meta.url))))
 const water = caveLayout(level).waterLevel
 const swimmer = (x = 0, z = -120) => ({ x, y: water - .35, z, enabled: true, swimming: true, riding: false, immune: false })
@@ -41,39 +41,39 @@ test('all pursuit displacement, including diving and boundary turns, obeys 6.1 s
     })
   }
 })
-test('sprinting straight increases the gap while normal swimming is caught', () => {
+test('sprinting straight increases the gap while a normal swimmer can get a kiss', () => {
   for (const speed of [SWIM_SPEED, SWIM_SPRINT_SPEED]) {
     const sharks = [createSharks(level)[0]], s = sharks[0]
     s.x = -25; s.z = -122; s.heading = Math.PI / 2
-    const p = swimmer(-19, -122), gate = createSharkBiteGate(); gate.reset(-2000)
+    const p = swimmer(-19, -122), gate = createSharkKissGate(); gate.reset(-2000)
     let caught = false
     for (let i = 0; i < 150; i++) {
       p.x += speed * .05
       stepSharks(level, sharks, new Map([['p', p]]), .05, i * .05)
-      if (gate.tryBite(level, sharks, p, i * 50, true) !== null) caught = true
+      if (gate.tryKiss(level, sharks, p, i * 50, true) !== null) caught = true
     }
     if (speed === SWIM_SPEED) assert(caught)
     else { assert.equal(caught, false); assert(p.x - s.x > 6) }
   }
 })
-test('eating checks the real mouth proximity, fresh state and cooldown, then re-arms', () => {
-  const sharks = createSharks(level), p = nearMouth(sharks[0]), gate = createSharkBiteGate(); gate.reset(0)
-  assert.equal(gate.tryBite(level, sharks, p, 500, true), null)
-  assert.equal(gate.tryBite(level, sharks, p, 1000, false), null)
-  assert.equal(gate.tryBite(level, sharks, { ...p, x: p.x + 5 }, 1000, true), null)
-  assert.equal(gate.tryBite(level, sharks, p, 1000, true), sharks[0].id)
-  assert.equal(gate.tryBite(level, sharks, p, 2000, true), null)
-  gate.protect(7000); assert.equal(gate.tryBite(level, sharks, p, 11000, true), null)
-  assert.equal(gate.tryBite(level, sharks, p, 12500, true), sharks[0].id)
+test('kissing checks the real mouth proximity, fresh state and cooldown, then re-arms', () => {
+  const sharks = createSharks(level), p = nearMouth(sharks[0]), gate = createSharkKissGate(); gate.reset(0)
+  assert.equal(gate.tryKiss(level, sharks, p, 500, true), null)
+  assert.equal(gate.tryKiss(level, sharks, p, 1000, false), null)
+  assert.equal(gate.tryKiss(level, sharks, { ...p, x: p.x + 5 }, 1000, true), null)
+  assert.equal(gate.tryKiss(level, sharks, p, 1000, true), sharks[0].id)
+  assert.equal(gate.tryKiss(level, sharks, p, 2000, true), null)
+  gate.protect(7000); assert.equal(gate.tryKiss(level, sharks, p, 11000, true), null)
+  assert.equal(gate.tryKiss(level, sharks, p, 12500, true), sharks[0].id)
 })
 test('pause/large, negative and invalid deltas cannot advance sharks', () => {
   const sharks = createSharks(level), before = structuredClone(sharks)
   for (const dt of [10, -.05, NaN, Infinity, 0]) stepSharks(level, sharks, new Map([['p', swimmer()]]), dt, 100)
   assert.deepEqual(sharks, before)
 })
-test('a swimmer already overlapping the body is caught, including stationary entry', () => {
-  const sharks = createSharks(level), s = sharks[0], gate = createSharkBiteGate(); gate.reset(0)
-  assert.equal(gate.tryBite(level, sharks, { ...swimmer(s.x, s.z), y: s.y + .45 }, 1000, true), s.id)
+test('a swimmer already overlapping the body gets a kiss, including stationary entry', () => {
+  const sharks = createSharks(level), s = sharks[0], gate = createSharkKissGate(); gate.reset(0)
+  assert.equal(gate.tryKiss(level, sharks, { ...swimmer(s.x, s.z), y: s.y + .45 }, 1000, true), s.id)
 })
 test('two peers elect one simulator, converge, reject echoes, and take over after its departure', () => {
   const qa = [], qb = []
@@ -89,23 +89,24 @@ test('two peers elect one simulator, converge, reject echoes, and take over afte
   for (let now = 3000; now < 6100; now += 50) b.step(swimmer(12), now, .05, true)
   assert.equal(b.leader, 'b'); assert(b.fresh(6100))
 })
-test('malformed/stale snapshots cannot relocate sharks; chomp messages never grant a catch', () => {
+test('malformed/stale snapshots cannot relocate sharks; kiss messages never move a player', () => {
   const peer = createSharkPeer(level, 'b', () => {}), before = structuredClone(peer.sharks)
   peer.receive({ event_type: SHARK_EVENTS.state, actor: 'a', sequence: 1, sharks: [] }, 0)
   peer.receive({ event_type: SHARK_EVENTS.peer, actor: 'a', sequence: 1, swimmer: swimmer() }, 0)
-  assert.equal(peer.receive({ event_type: SHARK_EVENTS.chomp, actor: 'a', sequence: 2, shark: 0 }, 1), 0)
+  assert.equal(peer.receive({ event_type: SHARK_EVENTS.kiss, actor: 'a', sequence: 2, shark: 0 }, 1), 0)
   before[0].returnUntil = 6.001
-  assert.equal(peer.receive({ event_type: SHARK_EVENTS.chomp, actor: 'a', sequence: 2, shark: 0 }, 2), null)
+  before[0].kissUntil = .651
+  assert.equal(peer.receive({ event_type: SHARK_EVENTS.kiss, actor: 'a', sequence: 2, shark: 0 }, 2), null)
   peer.receive({ event_type: SHARK_EVENTS.state, actor: 'a', sequence: 3, sharks: before.map(s => ({ ...s, x: NaN })) }, 2)
   peer.receive({ event_type: SHARK_EVENTS.state, actor: 'a', sequence: 4, sharks: before.map(s => ({ ...s, y: 1000 })) }, 3)
   assert.deepEqual(peer.sharks, before)
 })
 
-test('a catch sends the shark back to a visible surface patrol even if another swimmer remains', () => {
+test('a kiss sends the shark back to a visible surface patrol even if another swimmer remains', () => {
   const peer = createSharkPeer(level, 'a', () => {}), s = peer.sharks[0]
   s.x = s.homeX - 20; s.z = s.homeZ - 5; s.y = water - 5
   const p = swimmer(s.x, s.z)
-  peer.chomp(0, 1000)
+  peer.kiss(0, 1000)
   for (let now = 1000; now < 6900; now += 50) peer.step(p, now, .05, true)
   assert(Math.hypot(s.x - s.homeX, s.z - s.homeZ) < 1)
   assert(Math.abs(s.y - (water - .75)) < .1)
@@ -133,7 +134,7 @@ test('a diver at the pool edge cannot pull a shark away from its home patrol ind
   const p = { ...swimmer(s.homeX - 29, s.homeZ), y: water - 4 }
   assert.equal(sharkCanChase(level, s, p), false)
 })
-test('a follower can be eaten repeatedly without losing the shared flock on respawn', () => {
+test('a follower can get repeated kisses without losing the shared flock on respawn', () => {
   const qa = [], qb = []
   const a = createSharkPeer(level, 'a', e => qa.push(e)), b = createSharkPeer(level, 'b', e => qb.push(e))
   const shore = { ...swimmer(4, -87), swimming: false }
@@ -145,7 +146,7 @@ test('a follower can be eaten repeatedly without losing the shared flock on resp
   for (let round = 0; round < 3; round++) {
     const start = 1000 + round * 9000
     const s = a.sharks[0]; s.x = s.homeX - 20; s.y = water - 4
-    b.chomp(0, start); relay(start); b.reset()
+    b.kiss(0, start); relay(start); b.reset()
     for (let now = start; now < start + 8000; now += 50) {
       a.step(shore, now, .05, true); b.step(shore, now, .05, true); relay(now)
     }

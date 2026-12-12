@@ -7,7 +7,7 @@ globalThis.window = new EventTarget()
 const result = await build({ stdin: { contents: `export * from './src/game/adventure-fire';export * from './src/game/adventure-destructibles';export * from './src/game/water-sharks';export * from './src/game/terrain/level-document'`, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', write: false })
 const { adventureSolidDistance, canStartAdventureMouseFire, createAdventureFireInput, bindAdventureMouseFire, registerAdventureDestructible,
   destroyAdventureObject, getDestroyedAdventureObjectIds, applyAdventureSharkDeaths,
-  createSharks, stepSharks, sharkCanChase, createSharkBiteGate, createTerrainLevel } = await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'))
+  createSharks, stepSharks, sharkCanChase, createSharkKissGate, createTerrainLevel } = await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'))
 const reset = () => window.dispatchEvent(new Event('jackalopesRoundReset'))
 
 test('Mac body-pointer-lock clicks and normal canvas clicks fire; UI, touch and other pages stay quiet', () => {
@@ -100,6 +100,6 @@ test('dead sharks cannot move, chase, or bite a swimmer even at mouth contact', 
   const before = {x:s.x,y:s.y,z:s.z}
   for (let i=0;i<100;i++) stepSharks(level, sharks, new Map([['p',swimmer]]), .05, i*.05)
   assert.deepEqual({x:s.x,y:s.y,z:s.z}, before)
-  const gate = createSharkBiteGate(); gate.reset(0)
-  assert.equal(gate.tryBite(level, [s], swimmer, 2000, true), null)
+  const gate = createSharkKissGate(); gate.reset(0)
+  assert.equal(gate.tryKiss(level, [s], swimmer, 2000, true), null)
 })

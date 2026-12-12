@@ -16,7 +16,7 @@ const result = await build({ stdin: { contents: `
   export * from './src/game/terrain/level-document'
 `, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', write: false })
 const { SANTA_RIDE, SANTA_ARRIVAL, createSpiralWaterslide, FLOOR_X, FLOOR_Z, santaStartForSwitch, applyCavePartyState, INITIAL_CAVE_PARTY,
-  SANTA_ID, SANTA_LAP, SANTA_SPIN, SANTA_BREACH, createSanta, santaRoute, caveFloorAt, caveLayout, createSharkPeer,
+  SANTA_ID, SANTA_LAP, SANTA_SPIN, KISS_PAUSE_MS, createSanta, santaRoute, caveFloorAt, caveLayout, createSharkPeer,
   normalizeTerrainLevel, registerAdventureDestructible, destroyAdventureObject, getAdventureDestructionState,
   applyDestroyedAdventureObjectIds, isAdventureObjectDestroyed } = await import('data:text/javascript;base64,' +
     Buffer.from(result.outputFiles[0].text).toString('base64'))
@@ -70,7 +70,7 @@ test('party lets the current ride finish, holds Santa on beat for multiple laps 
     assert.equal(p.z, FLOOR_Z)
     assert.equal(santa.swimmer(ms), undefined)
     assert.deepEqual(late.route(ms), p)
-    assert(!santa.catchOnce({ at: ms, shark: 2 }, ms))
+    assert(!santa.kissOnce({ at: ms, shark: 2 }, ms))
   }
   const off = { on: false, actor: 'b', revision: 2, santaStart: santaStartForSwitch(stop, on) }
   santa.syncParty(off)
@@ -80,12 +80,12 @@ test('party lets the current ride finish, holds Santa on beat for multiple laps 
   const swim = stop + 14000
   assert(santa.swimmer(swim))
   assert.deepEqual(santa.route(swim), late.route(swim))
-  assert(santa.catchOnce({ at: swim, shark: 2 }, swim))
+  assert(santa.kissOnce({ at: swim, shark: 2 }, swim))
   const rescue = { ...on, revision: 3, startedAt: swim + 250, santaStart: santaStartForSwitch(swim + 250, off) }
   santa.syncParty(rescue)
   assert(santa.route(swim + 250).dancing)
   assert(santa.available(swim + 250))
-  assert(!santa.catchOnce({ at: swim, shark: 2 }, swim + 250))
+  assert(!santa.kissOnce({ at: swim, shark: 2 }, swim + 250))
 })
 
 test('Santa spins once per tag, is available again and is never replayed as destroyed', () => {
@@ -106,41 +106,43 @@ test('Santa spins once per tag, is available again and is never replayed as dest
   } finally { remove() }
 })
 
-test('a real cave shark catches Santa once, peers and late arrivals agree, and he returns next lap', () => {
+test('a cave shark kisses Santa once per lap and he stays available to all players', () => {
   const a = createSanta(level), b = createSanta(level)
   const events = [], first = createSharkPeer(level, 'a', event => events.push(event), a)
   const next = createSharkPeer(level, 'b', () => {}, b)
-  let lastState, caught, pose
+  let lastState, greeted, pose
   for (let ms = 0; ms < SANTA_LAP * 2; ms += 50) {
     first.step(shore, ms, .05, true, ms)
-    const bite = a.catchAt(ms)
-    if (bite) {
-      const { x, z, heading } = first.sharks[bite.shark]
-      if (!caught) { caught = bite; pose = { x, z, heading } }
-      assert.equal(bite, caught)
-      if (ms - bite.at < SANTA_BREACH) assert.deepEqual({ x, z, heading }, pose)
+    const kiss = a.kissAt(ms)
+    if (kiss) {
+      const { x, z, heading } = first.sharks[kiss.shark]
+      if (!greeted) { greeted = kiss; pose = { x, z, heading } }
+      assert.equal(kiss, greeted)
+      assert(a.available(ms))
+      assert(!a.route(ms).riding)
+      if (ms - kiss.at < KISS_PAUSE_MS) assert.deepEqual({ x, z, heading }, pose)
     }
     for (const event of events.splice(0)) {
       if (event.sharks) lastState = event
       assert.equal(next.receive(event, ms, ms), null)
     }
     next.step(shore, ms, .05, true, ms)
-    assert.deepEqual(b.catchAt(ms), a.catchAt(ms))
-    if (ms === SANTA_LAP - 50) { assert(caught); caught = undefined }
+    assert.deepEqual(b.kissAt(ms), a.kissAt(ms))
+    if (ms === SANTA_LAP - 50) { assert(greeted); greeted = undefined }
   }
-  assert(caught)
-  assert.equal(first.sharks[caught.shark].kind, 'cave')
+  assert(greeted)
+  assert.equal(first.sharks[greeted.shark].kind, 'cave')
   const end = SANTA_LAP * 2 - 1
   const late = createSanta(level)
-  assert(late.catchOnce(lastState.santaCatch, end))
-  assert(!late.available(end))
+  assert(late.kissOnce(lastState.santaKiss, end))
+  assert(late.available(end))
   assert.equal(late.swimmer(end), undefined)
   assert(late.available(end + 1))
-  assert(!late.catchOnce(lastState.santaCatch, end + 1))
-  assert(!late.catchOnce({ at: 1500, shark: 2 }, 1550))
+  assert(!late.kissOnce(lastState.santaKiss, end + 1))
+  assert(!late.kissOnce({ at: 1500, shark: 2 }, 1550))
 })
 
-test('Santa can escape when the sharks are gone or chasing a player', () => {
+test('Santa only gets kisses when a shark is free', () => {
   for (const dead of [true, false]) {
     const santa = createSanta(level), peer = createSharkPeer(level, 'a', () => {}, santa)
     for (const shark of peer.sharks) shark.dead = dead
@@ -148,6 +150,6 @@ test('Santa can escape when the sharks are gone or chasing a player', () => {
     for (let t = 0; t < SANTA_LAP; t += 50) {
       peer.step(dead ? shore : player, t, .05, true, t + SANTA_LAP)
     }
-    assert.equal(santa.catchAt(SANTA_LAP * 2 - 1), undefined)
+    assert.equal(santa.kissAt(SANTA_LAP * 2 - 1), undefined)
   }
 })
