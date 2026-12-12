@@ -18,6 +18,7 @@ import { HotTubPartySteam } from './HotTubPartySteam'
 import { createPartyBeamGlow } from './party-beam-glow'
 import { createPartyMusic } from './cave-party-music'
 import { updateDanceClock } from './party-dance'
+import { PartyMusicControls } from './PartyMusicControls'
 import { PartyDanceFloor } from './PartyDanceFloor'
 import takedownTrack from '../assets/audio/takedown.mp3'
 import snowTrack from '../assets/audio/let-it-snow.mp3'
@@ -127,14 +128,17 @@ export function CavePartyRoom({ level, santa, grouch, shell, quality, reducedMot
         <cylinderGeometry args={[.055, .055, .025, 12]} /><meshBasicMaterial color={on ? '#59f5df' : '#e7af6b'} toneMapped={false} />
       </mesh>
     </group>
-    {near && <group ref={hintAnchor}><Html fullscreen calculatePosition={(_object, _camera, size) => [size.width / 2, size.height / 2]}
-      zIndexRange={[10, 10]} style={{ pointerEvents: 'none' }}>
-      <div role="status" data-testid="cave-party-prompt" style={{ position: 'absolute', bottom: 124, left: '50%',
-        transform: 'translateX(-50%)', whiteSpace: 'nowrap', borderRadius: 12, padding: '10px 16px',
-        background: '#17152beb', color: '#e5e0ff', font: '13px system-ui' }}>
-        <strong>PARTY / SLEEP</strong><div>{on ? 'End dance party' : 'Dance with the critters'} · F / X (□) · Touch Use</div>
-      </div>
-    </Html></group>}
+    <group ref={hintAnchor}>
+      <PartyMusicControls level={level} peer={peer} localStart={localStart} />
+      {near && <Html fullscreen calculatePosition={(_object, _camera, size) => [size.width / 2, size.height / 2]}
+        zIndexRange={[10, 10]} style={{ pointerEvents: 'none' }}>
+        <div role="status" data-testid="cave-party-prompt" style={{ position: 'absolute', bottom: 124, left: '50%',
+          transform: 'translateX(-50%)', whiteSpace: 'nowrap', borderRadius: 12, padding: '10px 16px',
+          background: '#17152beb', color: '#e5e0ff', font: '13px system-ui' }}>
+          <strong>PARTY / SLEEP</strong><div>{on ? 'End dance party' : 'Dance with the critters'} · F / X (□) · Touch Use</div>
+        </div>
+      </Html>}
+    </group>
   </group>
 }
 

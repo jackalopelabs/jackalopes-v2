@@ -1,3 +1,4 @@
+import { PARTY_TRACKS, PLAYLIST_MS, partyPosition } from './party-dance'
 import type { createBedtime } from './bedside-lamps'
 import { DEPART_MS, HOME_MS, CUT_MS, NEXT_VISIT_MS, RESTORE_MS, readRaid, type Raid } from './grouch-timing'
 import { santaStartForSwitch } from './santa-timing'
@@ -74,6 +75,15 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
       const raid = on && (!state.raid || now - state.raid.start >= RESTORE_MS)
         ? { start: now } : state.raid && { ...state.raid, pausedMs: undefined }
       publish({ on, startedAt: on ? now - resume : undefined, raid, santaStart: santaStartForSwitch(now, state) })
+    },
+    skip(direction: -1 | 1) {
+      if (channel !== 'cave_party' || !state.on) return
+      const now = Date.now()
+      const { index } = partyPosition(now - (state.startedAt ?? now))
+      const next = PARTY_TRACKS[(index + direction + PARTY_TRACKS.length) % PARTY_TRACKS.length]
+      // Publish an absolute playhead so echoes cannot skip twice. Use the next
+      // loop for track one to keep dancers on the floor through the wrap.
+      publish({ startedAt: now - (next.start || PLAYLIST_MS) })
     },
     tickRaid(now: number) {
       if (channel !== 'cave_party') return

@@ -35,9 +35,12 @@ const SNOW_BARS = [
 
 // Audio, dancing and lights all use the same boundaries, including on late joins.
 export const PARTY_TRACKS = [
-  { id: 'rockin', start: 0, end: ROCKIN_MS, first: BARS[0], last: FINAL_HIT + 450 },
-  { id: 'snow', start: ROCKIN_MS, end: TAKEDOWN_START, first: SNOW_BARS[0], last: SNOW_BARS[SNOW_BARS.length - 1] },
-  { id: 'takedown', start: TAKEDOWN_START, end: PLAYLIST_MS, first: TAKEDOWN_FIRST, last: TAKEDOWN_LAST },
+  { id: 'rockin', title: 'Rockin’ Around the Christmas Tree', artist: 'Brenda Lee',
+    start: 0, end: ROCKIN_MS, first: BARS[0], last: FINAL_HIT + 450 },
+  { id: 'snow', title: 'Let It Snow! Let It Snow! Let It Snow!', artist: 'Dean Martin',
+    start: ROCKIN_MS, end: TAKEDOWN_START, first: SNOW_BARS[0], last: SNOW_BARS[SNOW_BARS.length - 1] },
+  { id: 'takedown', title: 'Takedown', artist: 'HUNTR/X',
+    start: TAKEDOWN_START, end: PLAYLIST_MS, first: TAKEDOWN_FIRST, last: TAKEDOWN_LAST },
 ] as const
 export type PartyTrack = typeof PARTY_TRACKS[number]['id']
 

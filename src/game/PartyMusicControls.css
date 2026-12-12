@@ -1,0 +1,55 @@
+.party-player {
+  position: absolute;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: 52px 1fr 52px;
+  align-items: center;
+  gap: 10px;
+  width: min(398px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: 19px;
+  border: 1px solid #b2a3ef66;
+  background: linear-gradient(115deg, #271c46f5, #111831f5);
+  box-shadow: 0 5px 18px #04041652;
+  color: #fff;
+  font: 13px system-ui, sans-serif;
+  text-align: center;
+  user-select: none;
+}
+.party-player button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  pointer-events: auto;
+  touch-action: manipulation;
+  min-height: 48px;
+  padding: 0;
+  background: #ffffff10;
+  border: 1px solid #ffffff26;
+  border-radius: 13px;
+  cursor: pointer;
+  color: #a0faec;
+  font: bold 11px system-ui, sans-serif;
+}
+.party-player button:last-of-type { grid-column: 3; grid-row: 1; }
+.party-player button:hover, .party-player button:focus-visible { background: #ffffff26; color: white; }
+.party-player button:active { background: #62eacc44; transform: scale(.95); }
+.party-player__song { grid-area: 1 / 2; }
+.party-player__song span { color: #bdb6ee; font-size: 11px; font-weight: 600; letter-spacing: .04em; }
+.party-player__song strong { display: block; margin: 2px 0 6px; line-height: 1.2; text-wrap: balance; }
+.party-player__bar { height: 3px; border-radius: 4px; background: #ffffff26; overflow: hidden; }
+.party-player__bar div { height: 100%; background: #84f1dd; transform: scaleX(0); transform-origin: left; }
+@media (pointer: coarse) {
+  .party-player { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); padding: 0 4px; gap: 6px; width: min(360px, calc(100vw - 244px)); }
+  .party-player button { min-height: 44px; }
+  .party-player button span:not(.party-player__pad), .party-player__bar { display: none; }
+  .party-player__song strong { margin: 0; font-size: 12px; }
+  .party-player__song span { font-size: 10px; }
+}
+@media (pointer: coarse) and (max-width: 640px) {
+  .party-player { width: min(360px, calc(100vw - 24px)); bottom: calc(180px + env(safe-area-inset-bottom, 0px)); padding: 4px; }
+}

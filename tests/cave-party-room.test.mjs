@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { build } from 'esbuild'
 import * as THREE from 'three'
-const compiled = await build({ stdin: { contents: `export * from './src/game/cave-party-state'; export * from './src/game/cave-party-music'; export * from './src/game/cave-party-room'; export * from './src/game/cave-party-materials'; export * from './src/game/adventure-caves'; export * from './src/game/terrain/level-document'; export { canUseSaunaDoor } from './src/game/cave-sauna'; export * from './src/game/cave-steam';`, resolveDir: process.cwd() }, bundle: true, format: 'esm', platform: 'node', write: false })
-const { INITIAL_CAVE_PARTY, PARTY_EVENTS, applyCavePartyState, createCavePartyPeer, createPartySwitchLatch,
+const compiled = await build({ stdin: { contents: `export * from './src/game/party-dance'; export * from './src/game/party-music-input'; export * from './src/game/cave-party-state'; export * from './src/game/cave-party-music'; export * from './src/game/cave-party-room'; export * from './src/game/cave-party-materials'; export * from './src/game/adventure-caves'; export * from './src/game/terrain/level-document'; export { canUseSaunaDoor } from './src/game/cave-sauna'; export * from './src/game/cave-steam';`, resolveDir: process.cwd() }, bundle: true, format: 'esm', platform: 'node', write: false })
+const { PARTY_TRACKS, PLAYLIST_MS, partyPosition, createTrackButton, INITIAL_CAVE_PARTY, PARTY_EVENTS, applyCavePartyState, createCavePartyPeer, createPartySwitchLatch,
   partyMusicGain, partyMusicOffset, stepPartyBlend, PARTY_SWITCH, PARTY_FRONT_Z, PARTY_BALLOONS, partyQualityBudget, canUsePartySwitch, isPartyAir,
   createPartyProjectionGeometry, createPartyAccentGeometry, partyBeamFraction, createPartyStarGeometry,
   createTerrainLevel, createCaveGeometries, caveFloorAt, canUseSaunaDoor, createCaveSteamGeometry, createCaveSteamMaterial } =
@@ -162,4 +162,84 @@ test('the medley honors local volume and fades before the lake or surface', () =
   assert.equal(partyMusicGain(level, { ...player, z: -130 }, settings), 0)
   assert.equal(partyMusicGain(level, { ...player, y: 40 }, settings), 0)
   assert.equal(partyMusicGain(level, undefined, settings), 0)
+})
+
+test('previous and next wrap and sync without restarting the party, Crank or Santa', t => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const relay = relayFixture(), a = relay.join('a'), b = relay.join('b')
+  a.skip(-1)
+  assert.equal(relay.queue.length, 0)
+  a.set(true)
+  relay.deliver()
+  const { raid, santaStart } = a.state
+  const check = (index, offset = 0) => {
+    relay.deliver()
+    assert.deepEqual(a.state, b.state)
+    assert.deepEqual(a.state.raid, raid)
+    assert.equal(a.state.santaStart, santaStart)
+    const position = partyPosition(now - a.state.startedAt)
+    assert.equal(position.index, index)
+    assert.equal(position.offset, offset)
+  }
+  now += 7000
+  b.skip(-1)
+  check(2)
+  now += 5200
+  a.skip(1)
+  check(0)
+  assert(now - a.state.startedAt >= PLAYLIST_MS, 'no second present unwrapping on wrap')
+  b.skip(1)
+  check(1)
+  now += 1100
+  b.skip(-1)
+  check(0)
+  now += PARTY_TRACKS[0].end + 750
+  check(1, 750)
+  a.skip(1)
+  check(2)
+  const late = relay.join('late')
+  late.request()
+  relay.deliver()
+  assert.deepEqual(late.state, a.state)
+  a.skip(1)
+  b.skip(-1)
+  relay.queue.reverse()
+  check(1)
+  assert.deepEqual(late.state, b.state)
+})
+
+test('Crank pauses the selected song and it resumes in place', t => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const peer = relayFixture().join('a')
+  peer.set(true)
+  now += 20000
+  peer.skip(-1)
+  now += 12000
+  peer.tickRaid(now)
+  assert(!peer.state.on)
+  peer.skip(1)
+  now += 5000
+  peer.set(true)
+  const pos = partyPosition(now - peer.state.startedAt)
+  assert.equal(pos.track.id, 'takedown')
+  assert.equal(pos.offset, 12000)
+})
+
+test('right bumper tap advances, hold goes back once, and crossing the room boundary cancels a press', () => {
+  const button = createTrackButton()
+  assert.equal(button(true, true, 0), 0)
+  assert.equal(button(false, true, 180), 1)
+  assert.equal(button(false, true, 190), 0)
+  assert.equal(button(true, true, 300), 0)
+  assert.equal(button(true, true, 850), -1)
+  assert.equal(button(true, true, 2200), 0)
+  assert.equal(button(false, true, 2250), 0)
+  assert.equal(button(true, false, 2300), 0)
+  assert.equal(button(true, true, 3000), 0)
+  assert.equal(button(false, true, 3100), 0)
+  assert.equal(button(true, true, 3200), 0)
+  assert.equal(button(false, false, 3300), 0)
+  assert.equal(button(false, true, 3400), 0)
 })
