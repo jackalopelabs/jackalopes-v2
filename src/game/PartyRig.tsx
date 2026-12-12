@@ -39,7 +39,7 @@ function MirrorBall({ floor, show }: { floor: number; show: Show }) {
     colorA: { value: show.colors[0] }, colorB: { value: show.colors[2] } }), [show])
   useFrame(() => {
     if (!ball.current) return
-    ball.current.visible = show.mirror > .001
+    ball.current.visible = show.mirror > .001 && !show.projecting
     ball.current.rotation.y = show.beat * Math.PI / 16
     uniforms.beat.value = show.beat
     uniforms.amount.value = show.mirror
@@ -151,7 +151,7 @@ export function PartyRig({ level, floor, show, quality }: {
     }
     for (let i = 0; i < budget.spots; i++) {
       const x = (i / (budget.spots - 1) - .5) * 15
-      from.set(FLOOR_X + x, floor + 7.23, railZ)
+      from.set(FLOOR_X + x, floor + (show.projecting ? 3.05 : 7.23), railZ)
       aimSpot(to, show, floor, i, budget.spots)
       const radius = 1.22 + .28 * pulse + .24 * Math.sin(beat * .39 + i)
       color.copy(colors[Math.round(i * 5 / (budget.spots - 1))])
@@ -166,7 +166,8 @@ export function PartyRig({ level, floor, show, quality }: {
     for (let i = 0; i < strip.count; i++) {
       const u = i / (strip.count - 1)
       const chase = Math.pow(.5 + .5 * Math.cos(Math.abs(u - .5) * 18.85 - beat * 1.57), 3)
-      dummy.position.set(FLOOR_X + (u - .5) * 17.24, floor + 7.86, railZ + .075)
+      dummy.position.set(FLOOR_X + (u - .5) * (show.projecting ? 15.6 : 17.24),
+        floor + (show.projecting ? 12.23 : 7.86), railZ + (show.projecting ? .32 : .075))
       dummy.scale.set(1, 1 + chase * .6, 1)
       dummy.updateMatrix()
       color.copy(colors[Math.floor(u * 5.99)]).multiplyScalar(show.master * (.06 + chase * 1.5))

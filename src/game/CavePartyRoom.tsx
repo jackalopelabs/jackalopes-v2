@@ -21,6 +21,7 @@ import { createPartyMusic } from './cave-party-music'
 import { updateDanceClock } from './party-dance'
 import { PartyMusicControls } from './PartyMusicControls'
 import { PartyDanceFloor } from './PartyDanceFloor'
+import { PartyProjector } from './PartyProjector'
 import yourIdolTrack from '../assets/audio/your-idol.mp3'
 import goldenTrack from '../assets/audio/golden.mp3'
 import howItsDoneTrack from '../assets/audio/how-its-done.mp3'
@@ -185,6 +186,7 @@ function PartyVisuals({ level, shell, quality, on, peer, reducedMotion }: Pick<P
     const pulse = reducedMotion ? 0 : atmosphere?.dance.pulse ?? 0
     const beat = reducedMotion ? 0 : atmosphere?.dance.beat ?? 0
     cueShow(show, peer.desk, beat, pulse, amount, reducedMotion)
+    show.projecting = atmosphere?.dance.track === 'takedown'
     materials.galaxy.uniforms.beat.value = beat
     materials.galaxy.uniforms.mirror.value = show.mirror
     materials.rgb.uniforms.beat.value = beat
@@ -194,6 +196,7 @@ function PartyVisuals({ level, shell, quality, on, peer, reducedMotion }: Pick<P
     materials.stars.uniforms.pixelRatio.value = Math.min(gl.getPixelRatio(), 2)
     geometry.stars.setDrawRange(0, Math.min(budget.stars, geometry.stars.attributes.position.count))
     if (balloons.current) {
+      balloons.current.visible = !show.projecting
       balloons.current.count = budget.balloons
       for (let i = 0; i < balloons.current.count; i++) {
         const [x, y, z] = PARTY_BALLOONS[i]
@@ -213,6 +216,7 @@ function PartyVisuals({ level, shell, quality, on, peer, reducedMotion }: Pick<P
   }, -2)
   return <group ref={root} name="cave-galaxy-party-effects" visible={false}>
     <PartyDanceFloor floor={floor} reducedMotion={reducedMotion} show={show} />
+    <PartyProjector floor={floor} show={show} />
     <PartyRig {...{ floor, level, quality, show }} />
     <mesh name="party-rock-galaxy-projection" geometry={geometry.projection} material={materials.galaxy} dispose={null} raycast={() => {}} />
     <mesh name="party-rainbow-wall-strips" geometry={geometry.accent} material={materials.rgb} dispose={null} />

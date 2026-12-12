@@ -138,6 +138,7 @@ export function giftsBusy(clock?: DanceClock) {
 export function createDanceClock() {
   return {
     active: false, entrance: 0, beat: 0, pulse: 0, bow: 0, lastFrame: 0,
+    track: undefined as PartyTrack | undefined, offsetMs: 0,
     // One x/z position and solo strength per performer, for the pools of light below them.
     marks: new Float32Array(Object.keys(DANCE_SLOTS).length * 3),
   }
@@ -151,6 +152,8 @@ export function updateDanceClock(clock: DanceClock, now: number, start?: number,
   clock.lastFrame = now
   if (start === undefined) {
     clock.active = false
+    clock.track = undefined
+    clock.offsetMs = 0
     clock.pulse = clock.bow = 0
     clock.entrance = Math.max(0, clock.entrance - delta * 2)
     return
@@ -158,6 +161,8 @@ export function updateDanceClock(clock: DanceClock, now: number, start?: number,
   const elapsed = Math.max(0, now - start)
   const { track, offset } = partyPosition(playhead === undefined ? elapsed : playhead * 1000)
   clock.active = true
+  clock.track = track.id
+  clock.offsetMs = offset
   clock.entrance = Math.min(ENTRANCE, elapsed / 1000)
   clock.beat = trackBeat(track.id, offset)
   const onBreak = track.id === 'howItsDone' && offset >= HOW_ITS_DONE_BREAK && offset < HOW_ITS_DONE_RESUME

@@ -32,7 +32,7 @@ export function activeLook(scene: Scene, beat: number) {
 }
 export function createShow() {
   return {
-    beat: 0, pulse: 0, master: 0, lasers: 0, spots: 0, mirror: 0,
+    beat: 0, pulse: 0, master: 0, lasers: 0, spots: 0, mirror: 0, projecting: false,
     fade: 1, previous: activeLook('Auto', 0), target: new THREE.Vector3(),
     look: activeLook('Auto', 0), colors: palettes.Prism.map(c => new THREE.Color(c)),
   }
@@ -65,6 +65,8 @@ export const PROJECTORS = [
 export function aimLaser(to: THREE.Vector3, show: Show, floor: number, bank: number, fan: number) {
   laserTarget(to, show, floor, bank, fan, show.look)
   if (show.fade < 1) to.lerp(laserTarget(show.target, show, floor, bank, fan, show.previous), 1 - show.fade)
+  // Fan out to the wings so the lyrics remain clear in every scene.
+  if (show.projecting) to.x = FLOOR_X + (bank % 2 ? 1 : -1) * (10 + Math.abs(to.x - FLOOR_X) * .75)
   return to
 }
 
