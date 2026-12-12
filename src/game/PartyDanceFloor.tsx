@@ -1,3 +1,4 @@
+import type { Show } from './party-dmx'
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import type { Mesh } from 'three'
@@ -6,17 +7,18 @@ import { DANCE_SLOTS, FLOOR_X, FLOOR_Z } from './party-dance'
 
 // One surface for the whole dance floor. The seams and chasing colors are
 // drawn in the shader, leaving the cave floor and its collision mesh alone.
-export function PartyDanceFloor({ floor, reducedMotion }: { floor: number; reducedMotion: boolean }) {
+export function PartyDanceFloor({ floor, reducedMotion, show }: { floor: number; reducedMotion: boolean; show: Show }) {
   const atmosphere = useCaveAtmosphere()
   const mesh = useRef<Mesh>(null)
   const uniforms = useMemo(() => ({
+    colorA: { value: show.colors[0] }, colorB: { value: show.colors[2] }, colorC: { value: show.colors[4] },
     beat: { value: 0 }, pulse: { value: 0 }, amount: { value: 0 }, marks: { value: atmosphere?.dance.marks },
-  }), [atmosphere])
+  }), [atmosphere, show])
   useFrame(() => {
     const dance = atmosphere?.dance
     if (!mesh.current || !dance) return
     mesh.current.visible = dance.entrance > 0
-    uniforms.amount.value = Math.min(1, dance.entrance * 1.6)
+    uniforms.amount.value = show.master * Math.min(1, dance.entrance * 1.6)
     uniforms.beat.value = reducedMotion ? 0 : dance.beat
     uniforms.pulse.value = reducedMotion ? 0 : dance.pulse
   })
@@ -35,6 +37,7 @@ export function PartyDanceFloor({ floor, reducedMotion }: { floor: number; reduc
       fragmentShader={`
         varying vec2 vUv; varying vec2 vFloor;
         uniform float beat, pulse, amount;
+        uniform vec3 colorA, colorB, colorC;
         const int count = ${Object.keys(DANCE_SLOTS).length};
         uniform vec3 marks[count];
         void main() {
@@ -48,8 +51,9 @@ export function PartyDanceFloor({ floor, reducedMotion }: { floor: number; reduc
           float sweep = cell.x * .0625 + cell.y * .125 + beat * .125;
           float phase = mix(wave, sweep, smoothstep(-.25, .25, sin(beat * .19635)));
           float chase = pow(.5 + .5 * cos(phase * 6.283185), 3.);
-          vec3 color = .51 + .49 * cos(6.283185 * (phase * .5 + beat / 32. + vec3(.08, .38, .67)));
-          vec3 lit = color * (.14 + .26 * chase + .09 * pulse + .23 * rim);
+          vec3 color = mix(colorA, colorB, .5 + .5 * sin(phase * 3.14159 + beat * .2));
+          color = mix(color, colorC, .5 + .5 * cos(phase * 2.2 + beat * .3));
+          vec3 lit = color * (.055 + .44 * chase + .1 * pulse + .6 * rim);
           vec3 floorColor = mix(vec3(.019, .014, .055), lit, tile);
           // Contact shadows and a warm follow spot for the featured soloist.
           for (int i = 0; i < count; i++) {

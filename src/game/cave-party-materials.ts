@@ -1,3 +1,4 @@
+import type { Show } from './party-dmx'
 import { isPartyAir } from './cave-party-room'
 import { isWithinCaveFootprint, caveFloorAt } from './adventure-caves'
 import type { TerrainLevelDocument } from './terrain/level-document'
@@ -8,35 +9,50 @@ const palette = `vec3 galaxy(float t) {
 }`
 const worldVertex = `varying vec3 vWorld;
   void main(){vWorld=(modelMatrix*vec4(position,1.0)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.0);}`
-export function createGalaxyMaterial() {
+export function createGalaxyMaterial(show: Show) {
   return new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 }, amount: { value: 0 } },
+    uniforms: { time: { value: 0 }, amount: { value: 0 }, beat: { value: 0 }, mirror: { value: 0 },
+      colorA: { value: show.colors[0] }, colorB: { value: show.colors[2] }, colorC: { value: show.colors[4] } },
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     vertexShader: worldVertex,
-    fragmentShader: `uniform float time; uniform float amount; varying vec3 vWorld;
+    fragmentShader: `uniform float beat, amount, mirror; varying vec3 vWorld;
+      uniform vec3 colorA, colorB, colorC;
       void main() {
-        vec2 p=vec2(vWorld.x*.13+vWorld.y*.07, vWorld.z*.14-vWorld.y*.09);
-        float flow=sin(p.x*1.5+time*.14+sin(p.y*2.0-time*.09))*.5+.5;
-        float cloud=sin(p.x*3.0+p.y*2.0+sin(p.y*3.5+time*.12));
-        float dust=sin(p.x*9.0+p.y*7.0+cloud*2.0-time*.08)*.5+.5;
-        vec3 purple=vec3(.25,.025,.65), magenta=vec3(.78,.045,.46), cyan=vec3(.015,.55,.85);
-        vec3 color=mix(purple,magenta,smoothstep(.25,.8,flow));
-        color=mix(color,cyan,smoothstep(.25,.95,cloud)*.8);
-        color+=vec3(.07,.10,.22)*dust;
-        float edge=(1.0-smoothstep(-176.0,-172.0,vWorld.z));
-        gl_FragColor=vec4(color,amount*edge*.86);
+        vec2 p=vec2(vWorld.x + 6.6, vWorld.y - vWorld.z * .54);
+        float t = beat * .098175;
+        float flow = sin(p.x * .31 + t + sin(p.y * .38 - t));
+        float cloud = cos(p.y * .54 + flow * 1.4 - t * .8);
+        float curtain = pow(.5 + .5 * sin(p.x * .59 + cloud * .86 - t), 5.);
+        vec3 color=mix(colorA, colorB, flow * .5 + .5);
+        color=mix(color, colorC, .36 + .34 * cloud);
+        color = vec3(.004, .003, .027) + color * (.026 + .058 * cloud * cloud + curtain * .15);
+        // Rotating field of pinpoints cast by the mirror tiles on the actual cave shell.
+        vec2 grid = vec2(vWorld.x + .42*vWorld.z, vWorld.y - .72*vWorld.z) * .88;
+        grid += vec2(t * 2.5, sin(t + vWorld.x * .1));
+        vec2 id = floor(grid);
+        float seed = fract(sin(dot(id, vec2(25.31, 4.13))) * 4743.12);
+        vec2 q = fract(grid) - .5 + .3 * vec2(sin(seed * 17.), cos(seed * 45.));
+        float sparkle = 1. - smoothstep(.009, .091, length(q));
+        float glint = 1. - smoothstep(0., .18, abs(q.x) + abs(q.y)*6.);
+        float power = pow(.5 + .5 * sin(seed * 47. + t * 3.), 3.);
+        color += mirror * (sparkle + glint * .6) * power * mix(colorA, vec3(1.), .72);
+        float edge=1.-smoothstep(-176.,-172.,vWorld.z);
+        gl_FragColor=vec4(color, min(1., amount * 1.12)*edge);
         #include <colorspace_fragment>
       }`,
   })
 }
-export function createPartyRGBMaterial() {
+export function createPartyRGBMaterial(show: Show) {
   return new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 }, amount: { value: 0 } }, transparent: true, depthWrite: false,
+    uniforms: { time: { value: 0 }, amount: { value: 0 }, beat: { value: 0 }, mirror: { value: 0 },
+      colorA: { value: show.colors[0] }, colorB: { value: show.colors[2] }, colorC: { value: show.colors[4] } }, transparent: true, depthWrite: false,
     vertexShader: worldVertex,
-    fragmentShader: `uniform float time;uniform float amount;varying vec3 vWorld;${palette}
+    fragmentShader: `uniform float beat, amount;varying vec3 vWorld;
+      uniform vec3 colorA, colorB;
       void main(){
-        gl_FragColor=vec4(galaxy(vWorld.x*.025+vWorld.z*.02-time*.025),amount*.9);
+        float chase = .5 + .5 * sin(vWorld.x * .8 + vWorld.z * .6 - beat * 1.57);
+        gl_FragColor=vec4(mix(colorA, colorB, chase), amount * (.45 + .55 * chase));
         #include <colorspace_fragment>
       }`,
   })

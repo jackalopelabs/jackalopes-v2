@@ -10,12 +10,13 @@ import type { TerrainLevelDocument } from './terrain/level-document'
 import { createPartySwitchLatch, stepPartyBlend } from './cave-party-state'
 import { useCaveSwitchPeer, type PartyNetwork } from './use-cave-switch-peer'
 import { PARTY_BALLOONS, PARTY_SWITCH, PARTY_FRONT_Z, canUsePartySwitch,
-  createPartyAccentGeometry, createPartyProjectionGeometry, partyBeamFraction, partyQualityBudget } from './cave-party-room'
+  createPartyAccentGeometry, createPartyProjectionGeometry, partyQualityBudget } from './cave-party-room'
 import { createGalaxyMaterial, createPartyRGBMaterial, createPartyStarGeometry,
   createPartyStarMaterial, createPartyBalloonMaterial } from './cave-party-materials'
 import { useCaveAtmosphere } from './CaveAtmosphere'
 import { HotTubPartySteam } from './HotTubPartySteam'
-import { createPartyBeamGlow } from './party-beam-glow'
+import { PartyRig } from './PartyRig'
+import { createShow, cueShow } from './party-dmx'
 import { createPartyMusic } from './cave-party-music'
 import { updateDanceClock } from './party-dance'
 import { PartyMusicControls } from './PartyMusicControls'
@@ -117,7 +118,7 @@ export function CavePartyRoom({ level, santa, grouch, shell, quality, reducedMot
   })
   if (floor === null) return null
   return <group name="cave-party-room" userData={{ holographicSkip: true, excludeHolographicVision: true }}>
-    <PartyVisuals {...{ level, shell, quality, on }} reducedMotion={overrideMotion ?? osReduced} />
+    <PartyVisuals {...{ level, shell, quality, on, peer }} reducedMotion={overrideMotion ?? osReduced} />
     <HotTubPartySteam level={level} quality={quality} />
     <group name="cave-party-wall-switch" position={[PARTY_SWITCH.x, floor, PARTY_SWITCH.z]} rotation={[0, PARTY_SWITCH.yaw, 0]}>
       <mesh position={[0, 1.74, 0]}><boxGeometry args={[1.45, 1.45, .09]} /><meshStandardMaterial color="#263044" roughness={.6} metalness={.35} /></mesh>
@@ -146,11 +147,11 @@ export function CavePartyRoom({ level, santa, grouch, shell, quality, reducedMot
   </group>
 }
 
-function PartyVisuals({ level, shell, quality, on, reducedMotion }: Pick<Props, 'level' | 'shell' | 'quality'> & { on: boolean; reducedMotion: boolean }) {
+function PartyVisuals({ level, shell, quality, on, peer, reducedMotion }: Pick<Props, 'level' | 'shell' | 'quality'> & { on: boolean; peer: PartyPeer; reducedMotion: boolean }) {
   const atmosphere = useCaveAtmosphere()
   const floor = caveFloorAt(level, 0, -187)!
-  const root = useRef<THREE.Group>(null), beams = useRef<THREE.InstancedMesh>(null), balloons = useRef<THREE.InstancedMesh>(null)
-  const glow = useRef<THREE.InstancedMesh>(null)
+  const root = useRef<THREE.Group>(null), balloons = useRef<THREE.InstancedMesh>(null)
+  const show = useMemo(createShow, [])
   const lights = useRef<(THREE.PointLight | null)[]>([])
   const blend = useRef(0), phase = useRef(0)
   const walls = shell[0], ceiling = shell[1]
@@ -158,11 +159,10 @@ function PartyVisuals({ level, shell, quality, on, reducedMotion }: Pick<Props, 
     projection: createPartyProjectionGeometry([walls, ceiling]), accent: createPartyAccentGeometry(level),
     stars: createPartyStarGeometry(level),
   }), [walls, ceiling, level])
-  const materials = useMemo(() => ({ galaxy: createGalaxyMaterial(), rgb: createPartyRGBMaterial(),
-    stars: createPartyStarMaterial(), balloon: createPartyBalloonMaterial(), glow: createPartyBeamGlow(),
-  }), [])
-  const work = useMemo(() => ({ dummy: new THREE.Object3D(), from: new THREE.Vector3(), to: new THREE.Vector3(),
-    direction: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), color: new THREE.Color() }), [])
+  const materials = useMemo(() => ({ galaxy: createGalaxyMaterial(show), rgb: createPartyRGBMaterial(show),
+    stars: createPartyStarMaterial(), balloon: createPartyBalloonMaterial(),
+  }), [show])
+  const dummy = useMemo(() => new THREE.Object3D(), [])
   useEffect(() => () => {
     Object.values(geometry).forEach(part => part.dispose())
   }, [geometry])
@@ -182,50 +182,22 @@ function PartyVisuals({ level, shell, quality, on, reducedMotion }: Pick<Props, 
     if (!visible) return
     const pulse = reducedMotion ? 0 : atmosphere?.dance.pulse ?? 0
     const beat = reducedMotion ? 0 : atmosphere?.dance.beat ?? 0
+    cueShow(show, peer.desk, beat, pulse, amount, reducedMotion)
+    materials.galaxy.uniforms.beat.value = beat
+    materials.galaxy.uniforms.mirror.value = show.mirror
+    materials.rgb.uniforms.beat.value = beat
     for (const material of animatedMaterials) {
-      material.uniforms.time.value = time; material.uniforms.amount.value = amount
+      material.uniforms.time.value = time; material.uniforms.amount.value = show.master
     }
     materials.stars.uniforms.pixelRatio.value = Math.min(gl.getPixelRatio(), 2)
     geometry.stars.setDrawRange(0, Math.min(budget.stars, geometry.stars.attributes.position.count))
-    if (beams.current) {
-      const count = budget.beams
-      beams.current.count = count
-      if (glow.current) glow.current.count = count
-      materials.glow.uniforms.amount.value = amount * (.85 + .55 * pulse)
-      ;(beams.current.material as THREE.MeshBasicMaterial).opacity = amount * (.38 + .17 * pulse)
-      for (let i = 0; i < count; i++) {
-        const second = i >= count / 2, fan = i % (count / 2)
-        work.from.set(second ? 7 : -7, floor + 5.8, second ? -178 : -190)
-        const spread = .2 + .04 * Math.cos(beat * Math.PI / 2)
-        const angle = (second ? Math.PI : 0) + (fan - (count / 2 - 1) / 2) * spread + Math.sin(beat * Math.PI / 16) * .45
-        work.to.set(work.from.x + Math.sin(angle) * 32, floor + 4 + Math.sin(time * .19 + i * .4) * 2.8,
-          work.from.z + Math.cos(angle) * 30)
-        work.to.lerpVectors(work.from, work.to, partyBeamFraction(level, work.from, work.to))
-        work.direction.subVectors(work.to, work.from)
-        const length = work.direction.length()
-        work.dummy.position.addVectors(work.from, work.to).multiplyScalar(.5)
-        work.dummy.quaternion.setFromUnitVectors(work.up, work.direction.normalize())
-        work.dummy.scale.set(.012, length, .012); work.dummy.updateMatrix()
-        beams.current.setMatrixAt(i, work.dummy.matrix)
-        glow.current?.setMatrixAt(i, work.dummy.matrix)
-        work.color.setHSL(i / count + beat / 32, .9, .65)
-        beams.current.setColorAt(i, work.color)
-        glow.current?.setColorAt(i, work.color)
-      }
-      beams.current.instanceMatrix.needsUpdate = true
-      if (beams.current.instanceColor) beams.current.instanceColor.needsUpdate = true
-      if (glow.current) {
-        glow.current.instanceMatrix.needsUpdate = true
-        if (glow.current.instanceColor) glow.current.instanceColor.needsUpdate = true
-      }
-    }
     if (balloons.current) {
       balloons.current.count = budget.balloons
       for (let i = 0; i < balloons.current.count; i++) {
         const [x, y, z] = PARTY_BALLOONS[i]
-        work.dummy.position.set(x + Math.sin(time * .19 + i) * .22, floor + y + Math.sin(time * .31 + i * 2) * .35, z)
-        work.dummy.quaternion.identity(); work.dummy.scale.setScalar(.48 + i % 3 * .09); work.dummy.updateMatrix()
-        balloons.current.setMatrixAt(i, work.dummy.matrix)
+        dummy.position.set(x + Math.sin(time * .19 + i) * .22, floor + y + Math.sin(time * .31 + i * 2) * .35, z)
+        dummy.quaternion.identity(); dummy.scale.setScalar(.48 + i % 3 * .09); dummy.updateMatrix()
+        balloons.current.setMatrixAt(i, dummy.matrix)
       }
       balloons.current.instanceMatrix.needsUpdate = true
     }
@@ -233,25 +205,20 @@ function PartyVisuals({ level, shell, quality, on, reducedMotion }: Pick<Props, 
       const light = lights.current[i]
       if (!light) continue
       light.visible = i < budget.lights
-      light.intensity = amount * (i === 0 ? 21 : 16) * (.9 + .32 * pulse)
-      light.color.setHSL((i * .27 + beat / 32 + .58) % 1, .78, .6)
+      light.intensity = show.spots * (i === 0 ? 64 : 40) * (.82 + .4 * pulse)
+      light.color.copy(show.colors[i * 2]).lerp(show.colors[i * 2 + 1], .5 + .5 * Math.sin(beat * .4))
     }
-  })
+  }, -2)
   return <group ref={root} name="cave-galaxy-party-effects" visible={false}>
-    <PartyDanceFloor floor={floor} reducedMotion={reducedMotion} />
+    <PartyDanceFloor floor={floor} reducedMotion={reducedMotion} show={show} />
+    <PartyRig {...{ floor, level, quality, show }} />
     <mesh name="party-rock-galaxy-projection" geometry={geometry.projection} material={materials.galaxy} dispose={null} raycast={() => {}} />
     <mesh name="party-rainbow-wall-strips" geometry={geometry.accent} material={materials.rgb} dispose={null} />
     <points name="party-dancing-sky-stars" geometry={geometry.stars} material={materials.stars} dispose={null} frustumCulled={false} />
-    <instancedMesh ref={beams} name="party-clipped-laser-fans" args={[undefined, undefined, 12]} frustumCulled={false}>
-      <cylinderGeometry args={[1, 1, 1, 5]} /><meshBasicMaterial transparent depthWrite={false} toneMapped={false} />
-    </instancedMesh>
-    <instancedMesh ref={glow} name="party-soft-laser-volume" args={[undefined, undefined, 12]} frustumCulled={false}>
-      <cylinderGeometry args={[1, 1, 1, 8, 1, true]} /><primitive object={materials.glow} attach="material" />
-    </instancedMesh>
     <instancedMesh ref={balloons} name="party-iridescent-bubble-balloons" args={[undefined, undefined, 5]} frustumCulled={false}>
       <sphereGeometry args={[1, 20, 12]} /><primitive object={materials.balloon} attach="material" />
     </instancedMesh>
-    {[[0, 3.4, -181, 9], [-14, 3, -185, 7.5], [17, 3.2, -182, 6]].map(([x, y, z, distance], i) =>
+    {[[-6.6, 3.8, -174.5, 11], [-14, 3, -179, 9], [2, 3.2, -178, 9]].map(([x, y, z, distance], i) =>
       <pointLight key={i} ref={light => { lights.current[i] = light }} position={[x, floor + y, z]} intensity={0} distance={distance} decay={1.6} />)}
   </group>
 }

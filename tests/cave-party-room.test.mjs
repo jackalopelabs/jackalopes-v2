@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { build } from 'esbuild'
 import * as THREE from 'three'
-const compiled = await build({ stdin: { contents: `export * from './src/game/party-dance'; export * from './src/game/party-music-input'; export * from './src/game/cave-party-state'; export * from './src/game/cave-party-music'; export * from './src/game/cave-party-room'; export * from './src/game/cave-party-materials'; export * from './src/game/adventure-caves'; export * from './src/game/terrain/level-document'; export { canUseSaunaDoor } from './src/game/cave-sauna'; export * from './src/game/cave-steam';`, resolveDir: process.cwd() }, bundle: true, format: 'esm', platform: 'node', write: false })
-const { PARTY_TRACKS, PLAYLIST_MS, partyPosition, createTrackButton, INITIAL_CAVE_PARTY, PARTY_EVENTS, applyCavePartyState, createCavePartyPeer, createPartySwitchLatch,
+const compiled = await build({ stdin: { contents: `export * from './src/game/party-dmx'; export * from './src/game/party-dance'; export * from './src/game/party-music-input'; export * from './src/game/cave-party-state'; export * from './src/game/cave-party-music'; export * from './src/game/cave-party-room'; export * from './src/game/cave-party-materials'; export * from './src/game/adventure-caves'; export * from './src/game/terrain/level-document'; export { canUseSaunaDoor } from './src/game/cave-sauna'; export * from './src/game/cave-steam';`, resolveDir: process.cwd() }, bundle: true, format: 'esm', platform: 'node', write: false })
+const { DEFAULT_MIX, SCENES, PROJECTORS, createShow, cueShow, aimLaser, aimSpot, FLOOR_X,
+  PARTY_TRACKS, PLAYLIST_MS, partyPosition, createTrackButton, INITIAL_CAVE_PARTY, PARTY_EVENTS, applyCavePartyState, createCavePartyPeer, createPartySwitchLatch,
   partyMusicGain, partyMusicOffset, stepPartyBlend, PARTY_SWITCH, PARTY_FRONT_Z, PARTY_BALLOONS, partyQualityBudget, canUsePartySwitch, isPartyAir,
   createPartyProjectionGeometry, createPartyAccentGeometry, partyBeamFraction, createPartyStarGeometry,
   createTerrainLevel, createCaveGeometries, caveFloorAt, canUseSaunaDoor, createCaveSteamGeometry, createCaveSteamMaterial } =
@@ -250,4 +251,87 @@ test('right bumper tap advances, hold goes back once, and crossing the room boun
   assert.equal(button(true, true, 3200), 0)
   assert.equal(button(false, false, 3300), 0)
   assert.equal(button(false, true, 3400), 0)
+})
+
+test('lighting changes and song skips converge independently, including on late joins', () => {
+  const relay = relayFixture(), a = relay.join('a'), b = relay.join('b')
+  a.mix({ master: 0 })
+  assert.equal(relay.queue.length, 0)
+  a.set(true); relay.deliver()
+  const { santaStart, raid } = a.state
+  a.mix({ scene: 'Orbit', lasers: 0 })
+  b.skip(1)
+  relay.queue.reverse(); relay.deliver()
+  assert.deepEqual(a.state, b.state)
+  assert.deepEqual(a.desk, b.desk)
+  assert.equal(b.desk.scene, 'Orbit')
+  assert.equal(b.desk.lasers, 0)
+  assert.equal(b.state.santaStart, santaStart)
+  assert.deepEqual(b.state.raid, raid)
+  const state = a.state, old = a.desk
+  a.mix({ spots: 105 }); b.mix({ master: 155 })
+  relay.queue.reverse(); relay.deliver()
+  assert.deepEqual(a.desk, b.desk)
+  assert.equal(a.desk.master, 155)
+  assert.equal(a.state, state)
+  const late = relay.join('late')
+  late.request(); relay.deliver()
+  assert.deepEqual(late.desk, a.desk)
+  assert.deepEqual(late.state, a.state)
+  const current = late.desk
+  for (const patch of [{ scene: 'fake' }, { lasers: 266 }, { master: -1 }, { spots: 3.5 }, { mirror: null }, { actor: '' }]) {
+    late.receive({ event_type: 'cave_party_lights', desk: { ...current, revision: 80, ...patch } })
+  }
+  late.receive({ event_type: 'cave_party_lights', desk: old })
+  assert.equal(late.desk, current)
+})
+
+test('automatic scenes crossfade every 16 beats, freeze for reduced motion and obey each DMX channel', () => {
+  const show = createShow()
+  for (let i = 0; i < 8; i++) {
+    cueShow(show, DEFAULT_MIX, i * 16 + 2, .8, 1, false)
+    assert.equal(show.look, SCENES[1 + i % 4])
+    const before = aimLaser(new THREE.Vector3(), show, floor, 0, .3)
+    const late = createShow()
+    cueShow(late, DEFAULT_MIX, i * 16 + 2, .8, 1, false)
+    assert.deepEqual(aimLaser(new THREE.Vector3(), late, floor, 0, .3), before)
+    assert.deepEqual(show.colors, late.colors)
+    cueShow(show, DEFAULT_MIX, (i + 1) * 16 - .001, 1, 1, false)
+    const end = aimLaser(new THREE.Vector3(), show, floor, 0, .3)
+    cueShow(show, DEFAULT_MIX, (i + 1) * 16, 1, 1, false)
+    assert(end.distanceTo(aimLaser(new THREE.Vector3(), show, floor, 0, .3)) < .01)
+  }
+  cueShow(show, { ...DEFAULT_MIX, lasers: 0 }, 84, 1, 1, true)
+  assert.equal(show.beat, 0); assert.equal(show.pulse, 0)
+  assert.equal(show.lasers, 0); assert(show.spots > 0 && show.mirror > 0)
+  cueShow(show, { ...DEFAULT_MIX, master: 0 }, 54, 1, 1, false)
+  assert.equal(show.lasers + show.spots + show.mirror, 0)
+})
+
+test('each projector bank and moving spot stays in the dry grotto across all cues and qualities', () => {
+  const show = createShow(), to = new THREE.Vector3()
+  for (const quality of ['low', 'high']) {
+    const { beams, spots } = partyQualityBudget(quality)
+    const count = beams / PROJECTORS.length
+    assert.equal(count % 2, 1)
+    for (const scene of SCENES) for (let beat = 0; beat < 64; beat += 1.25) {
+      cueShow(show, { ...DEFAULT_MIX, scene }, beat, .5, 1, false)
+      for (const [bank, [x, y, z]] of PROJECTORS.entries()) {
+        const from = new THREE.Vector3(FLOOR_X + x, floor + y, z)
+        for (let i = 0; i < count; i++) {
+          aimLaser(to, show, floor, bank, 2 * i / (count - 1) - 1)
+          const fraction = partyBeamFraction(level, from, to)
+          assert(fraction > 0 && fraction <= 1)
+          to.lerpVectors(from, to, fraction)
+          assert(isPartyAir(level, to))
+          assert(to.y >= floor + 2.49, 'lasers clear the players')
+        }
+      }
+      for (let i = 0; i < spots; i++) {
+        aimSpot(to, show, floor, i, spots)
+        assert(isPartyAir(level, to))
+        assert(Math.abs(to.x - FLOOR_X) <= 8.4)
+      }
+    }
+  }
 })

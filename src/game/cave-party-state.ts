@@ -1,3 +1,4 @@
+import { DEFAULT_MIX, readDesk, type Desk, type Mix } from './party-dmx'
 import { PARTY_TRACKS, PLAYLIST_MS, partyPosition } from './party-dance'
 import type { createBedtime } from './bedside-lamps'
 import { DEPART_MS, HOME_MS, CUT_MS, NEXT_VISIT_MS, RESTORE_MS, readRaid, type Raid } from './grouch-timing'
@@ -32,7 +33,7 @@ export function applyCavePartyState(current: CavePartyState, candidate: unknown)
   return result
 }
 
-type PartyEvent = { event_type: string; state?: unknown; target?: string; player?: string }
+type PartyEvent = { event_type: string; state?: unknown; desk?: unknown; target?: string; player?: string }
 /** The same peer request/snapshot relay as the sauna, with its own event namespace. */
 export function createCavePartyPeer(actor: string, send: (event: PartyEvent) => void,
   playerId: () => string | null | undefined, changed: (state: CavePartyState) => void) {
@@ -46,6 +47,7 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
   playerId: () => string | null | undefined, changed: (state: CavePartyState) => void,
   bedtime?: ReturnType<typeof createBedtime>) {
   const events = switchEvents(channel)
+  let desk: Desk = { ...DEFAULT_MIX, revision: 0, actor: '' }
   let state = { ...INITIAL_CAVE_PARTY, on: channel !== 'cave_party' }
   const accept = (candidate: unknown, snapshot = false) => {
     const next = applyCavePartyState(state, candidate)
@@ -67,6 +69,14 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
   }
   return {
     get state() { return state },
+    get desk() { return desk },
+    mix(update: Partial<Mix>) {
+      if (channel !== 'cave_party' || !state.on) return
+      const next = readDesk(desk, { ...desk, ...update, revision: desk.revision + 1, actor })
+      if (next === desk) return
+      desk = next
+      send({ event_type: 'cave_party_lights', desk })
+    },
     set(on: boolean) {
       if (state.on === on) return
       if (channel !== 'cave_party') return publish({ on })
@@ -123,10 +133,12 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
       if (!candidate || typeof candidate !== 'object') return
       const event = candidate as PartyEvent
       if (event.event_type === events.set) accept(event.state)
-      if (event.event_type === events.snapshot && event.target === playerId() && !!event.target) accept(event.state, true)
+      const snapshot = event.event_type === events.snapshot && !!event.target && event.target === playerId()
+      if (snapshot) accept(event.state, true)
+      if (channel === 'cave_party' && (snapshot || event.event_type === 'cave_party_lights')) desk = readDesk(desk, event.desk)
       if (event.event_type === events.request && typeof event.player === 'string' &&
         event.player && event.player.length <= 120 && event.player !== playerId()) {
-        send({ event_type: events.snapshot, target: event.player, state })
+        send({ event_type: events.snapshot, target: event.player, state, desk: channel === 'cave_party' ? desk : undefined })
       }
     },
   }
