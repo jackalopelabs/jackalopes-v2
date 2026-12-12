@@ -420,6 +420,12 @@ export function Platforms({ holographicVision = false, adventureStyle = false, q
                 // Broad, continuous variation avoids noisy swimming pixels on the floor.
                 sanctuaryColor *= 0.97 + 0.03 * sin(vWorldPosition.x * 0.075) * cos(vWorldPosition.z * 0.064);
 
+                // A wind-swept dusting settles on the flatter faces of the surface.
+                float drift = sin(vWorldPosition.x * 0.22) * cos(vWorldPosition.z * 0.18);
+                float snow = smoothstep(0.56, 0.96, skyward + 0.055 * drift);
+                vec3 powder = mix(vec3(0.28, 0.42, 0.57), vec3(0.79, 0.88, 0.96), sunward);
+                sanctuaryColor = mix(sanctuaryColor, powder, snow * (0.78 + drift * 0.08));
+
                 float cameraDistance = distance(vWorldPosition, cameraPosition);
                 float minorGrid = surveyGrid(vWorldPosition.xz, 5.0, 0.045)
                     * (1.0 - smoothstep(35.0, 145.0, cameraDistance));

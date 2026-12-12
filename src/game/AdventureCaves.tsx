@@ -1,6 +1,7 @@
 import { CaveLifeguard } from './CaveLifeguard'
 import { WaterSharks } from './WaterSharks'
 import { CaveFixtureLight } from './CaveAtmosphere'
+import { ChristmasRoom, OutdoorChristmasLights } from './Christmas'
 import { CavePartyRoom } from './CavePartyRoom'
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
@@ -141,7 +142,7 @@ export function AdventureCaves({ surfaceMaterial, quality = 'low' }: { surfaceMa
       [-42, -115, 'cyan'], [43, -125, 'violet'],
       [-30, -140, 'violet'], [31, -141, 'cyan'],
       [-7, -155, 'cyan'], [7, -167, 'violet'],
-      [-18, -181, 'violet'], [15, -180, 'cyan'], [-8, -187, 'cyan'],
+      [-18, -181, 'violet'], [15, -180, 'cyan'],
     ]
     const cyan: Placement[] = [], violet: Placement[] = [], stones: Placement[] = []
     colonies.forEach(([x, z, color], colony) => {
@@ -265,6 +266,8 @@ export function AdventureCaves({ surfaceMaterial, quality = 'low' }: { surfaceMa
     <CaveHotTub level={level} />
     <CaveSauna level={level} />
     <CaveRabbitHole level={level} />
+    <OutdoorChristmasLights level={level} />
+    <ChristmasRoom level={level} />
     <CavePartyRoom level={level} shell={[cave.walls, cave.ceiling]} quality={quality} />
 
     <mesh name="cave-lake-water" geometry={cave.water} material={waterMaterial} dispose={null}

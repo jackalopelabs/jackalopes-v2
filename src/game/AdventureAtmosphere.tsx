@@ -1,6 +1,10 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { caveCeilingAt, CAVE_MOUTH } from './adventure-caves'
+import { isInRabbitHoleShaft } from './cave-rabbit-hole'
+import { loadTerrainLevel } from './terrain/level-document'
+import { waterSurfaceAt } from './terrain/water-physics'
 
 declare global {
     interface Window {
@@ -37,45 +41,42 @@ const skyFragment = /* glsl */ `
     }
 `
 
-const moteVertex = /* glsl */ `
+// Wrap in world space so snow keeps falling past the camera during turns and jumps.
+const snowVertex = /* glsl */ `
     uniform float elapsed;
     uniform float pixelRatio;
-    uniform vec3 anchor;
     attribute float seed;
     varying float vAlpha;
-    varying float vWarmth;
     void main() {
         vec3 world = position;
-        world.x += sin(elapsed * 0.13 + seed * 19.0) * 1.4;
-        world.z += cos(elapsed * 0.09 + seed * 31.0) * 1.4;
-        world.xz = mod(world.xz - anchor.xz + 32.0, 64.0) - 32.0 + anchor.xz;
-        world.y += anchor.y + sin(elapsed * 0.22 + seed * 23.0) * 0.45;
-        vec4 view = viewMatrix * vec4(world, 1.0);
-        float distanceToAnchor = length(world.xz - anchor.xz);
-        vAlpha = (1.0 - smoothstep(19.0, 29.0, distanceToAnchor)) *
-            smoothstep(1.5, 5.0, -view.z) * 0.48;
-        vWarmth = step(0.35, seed);
+        world.x += elapsed * 0.32 + sin(elapsed * 0.75 + seed * 19.0) * 0.55;
+        world.z += cos(elapsed * 0.56 + seed * 31.0) * 0.38;
+        world.y -= elapsed * (1.0 + seed * 1.5);
+        vec3 bounds = vec3(48.0, 28.0, 48.0);
+        vec3 offset = mod(world - cameraPosition + bounds * 0.5, bounds) - bounds * 0.5;
+        vec4 view = viewMatrix * vec4(cameraPosition + offset, 1.0);
+        vAlpha = (1.0 - smoothstep(16.0, 23.5, length(offset.xz))) *
+            (1.0 - smoothstep(11.0, 14.0, abs(offset.y))) * smoothstep(0.6, 2.5, -view.z);
         gl_Position = projectionMatrix * view;
-        gl_PointSize = clamp(36.0 / max(1.0, -view.z), 1.5, 4.5) * pixelRatio;
+        gl_PointSize = clamp((21.0 + seed * 36.0) / max(1.0, -view.z), 1.5, 9.0) * pixelRatio;
     }
 `
 
-const moteFragment = /* glsl */ `
+const snowFragment = /* glsl */ `
     varying float vAlpha;
-    varying float vWarmth;
-    uniform vec3 cool;
-    uniform vec3 warm;
     void main() {
         float radius = length(gl_PointCoord - 0.5) * 2.0;
-        if (radius > 1.0) discard;
-        float glow = pow(1.0 - radius, 2.0);
-        gl_FragColor = vec4(mix(cool, warm, vWarmth), glow * vAlpha);
+        float softEdge = 1.0 - smoothstep(0.28, 1.0, radius);
+        gl_FragColor = vec4(0.93, 0.97, 1.0, softEdge * vAlpha * 0.89);
         #include <colorspace_fragment>
     }
 `
 
-/** Two inexpensive draw calls; JSX-owned geometries and materials dispose on unmount. */
-export function AdventureAtmosphere({ motes = true }: { motes?: boolean }) {
+export function AdventureAtmosphere({ lowQuality = false }: { lowQuality?: boolean }) {
+    const snow = useRef<THREE.Points>(null)
+    const level = useMemo(() => loadTerrainLevel(), [])
+    const reducedMotion = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)'), [])
+    const count = lowQuality ? 2200 : 3800
     const sky = useRef<THREE.Mesh>(null)
     const skyUniforms = useMemo(() => ({
         zenith: { value: new THREE.Color('#080f23') },
@@ -83,16 +84,13 @@ export function AdventureAtmosphere({ motes = true }: { motes?: boolean }) {
         nadir: { value: new THREE.Color('#142d39') },
         dusk: { value: new THREE.Color('#aa8270') },
     }), [])
-    const moteUniforms = useMemo(() => ({
+    const snowUniforms = useMemo(() => ({
         elapsed: { value: 0 },
         pixelRatio: { value: 1 },
-        anchor: { value: new THREE.Vector3() },
-        cool: { value: new THREE.Color('#8ac9cc') },
-        warm: { value: new THREE.Color('#ddbd75') },
     }), [])
     const particles = useMemo(() => {
-        const positions = new Float32Array(42 * 3)
-        const seeds = new Float32Array(42)
+        const positions = new Float32Array(count * 3)
+        const seeds = new Float32Array(count)
         // Stable scatter: reloads and React renders never relocate the particles.
         let randomState = 7919
         const random = () => {
@@ -100,27 +98,29 @@ export function AdventureAtmosphere({ motes = true }: { motes?: boolean }) {
             return randomState / 4294967296
         }
         for (let index = 0; index < seeds.length; index++) {
-            positions[index * 3] = random() * 64
-            positions[index * 3 + 1] = 0.8 + random() * 8
-            positions[index * 3 + 2] = random() * 64
+            positions[index * 3] = random() * 48
+            positions[index * 3 + 1] = random() * 28
+            positions[index * 3 + 2] = random() * 48
             seeds[index] = random()
         }
         return { positions, seeds }
-    }, [])
+    }, [count])
 
-    useFrame(({ camera, clock, gl }) => {
+    useFrame(({ camera, gl }, delta) => {
         if (sky.current) {
             sky.current.position.copy(camera.position)
             // Always remain inside the active camera's far clip, including editor zoom.
             const far = (camera as THREE.PerspectiveCamera).far
             sky.current.scale.setScalar(far * 0.9)
         }
-        if (!motes) return
-        moteUniforms.elapsed.value = clock.elapsedTime
-        moteUniforms.pixelRatio.value = Math.min(gl.getPixelRatio(), 2)
-        const player = window.__localPlayerPosition
-        if (player) moteUniforms.anchor.value.copy(player)
-        else moteUniforms.anchor.value.copy(camera.position)
+        if (!snow.current) return
+        const { x, y, z } = camera.position
+        const roof = z <= CAVE_MOUTH.backZ ? caveCeilingAt(level, x, z) : null
+        const water = waterSurfaceAt(level, x, z)
+        const underground = (roof !== null && y < roof) || isInRabbitHoleShaft(level, camera.position)
+        snow.current.visible = !underground && (water === null || y >= water)
+        if (!reducedMotion.matches) snowUniforms.elapsed.value += Math.min(delta, 0.1)
+        snowUniforms.pixelRatio.value = Math.min(gl.getPixelRatio(), 2)
     })
 
     return <group userData={{ holographicSkip: true }}>
@@ -131,15 +131,15 @@ export function AdventureAtmosphere({ motes = true }: { motes?: boolean }) {
                 side={THREE.BackSide} depthWrite={false} depthTest={false} fog={false} toneMapped={false}
             />
         </mesh>
-        {motes && <points frustumCulled={false} raycast={() => {}}>
+        <points name="adventure-snowfall" ref={snow} frustumCulled={false} raycast={() => {}}>
             <bufferGeometry>
-                <bufferAttribute attach="attributes-position" count={42} array={particles.positions} itemSize={3} />
-                <bufferAttribute attach="attributes-seed" count={42} array={particles.seeds} itemSize={1} />
+                <bufferAttribute attach="attributes-position" count={count} array={particles.positions} itemSize={3} />
+                <bufferAttribute attach="attributes-seed" count={count} array={particles.seeds} itemSize={1} />
             </bufferGeometry>
             <shaderMaterial
-                uniforms={moteUniforms} vertexShader={moteVertex} fragmentShader={moteFragment}
-                transparent depthWrite={false} blending={THREE.AdditiveBlending} fog={false} toneMapped={false}
+                uniforms={snowUniforms} vertexShader={snowVertex} fragmentShader={snowFragment}
+                transparent depthWrite={false} fog={false} toneMapped={false}
             />
-        </points>}
+        </points>
     </group>
 }

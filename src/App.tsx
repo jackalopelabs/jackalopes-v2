@@ -4620,7 +4620,7 @@ export function App() {
                     resolution={globalQualityParams.environmentResolution} // Use quality-based resolution
                 />}
 
-                {adventureMode && !everlyMode && <AdventureAtmosphere motes={graphicsQuality !== 'low'} />}
+                {adventureMode && !everlyMode && <AdventureAtmosphere lowQuality={graphicsQuality === 'low'} />}
                 {adventureMode && !everlyMode && <AdventureLighting lightRef={directionalLightRef} nightVision={jackalopeNightVisionActive} />}
 
                 {/* Add stars to night sky */}
