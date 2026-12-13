@@ -50,6 +50,24 @@ test('How It’s Done replaces Takedown at the boundary, follows dialogue and cl
   assert.equal(cue(PARTY_TRACKS[2].start).track, 'takedown')
 })
 
+test('Your Idol preloads during Golden, plays through the choir and clears on wrap', () => {
+  const clock = createDanceClock(), start = 3000
+  const { start: sixth, end } = PARTY_TRACKS[5]
+  const cue = (ms, playhead) => {
+    updateDanceClock(clock, start + ms, start, playhead)
+    return projectorCue(clock, true)
+  }
+  assert.equal(cue(sixth - 1).preload, 'yourIdol')
+  assert.deepEqual(cue(sixth), { track: 'yourIdol', seconds: 0, preload: undefined })
+  assert.equal(cue(sixth + 12000).seconds, 12)
+  assert.equal(clock.pulse, 0)
+  assert.equal(cue(sixth + 14550, (sixth + 14450) / 1000).seconds, 14.45)
+  assert.equal(clock.pulse, 1)
+  assert.equal(cue(end - 1).track, 'yourIdol')
+  assert.equal(cue(end).track, undefined)
+  assert.equal(cue(PLAYLIST_MS + sixth + 91783).seconds, 91.783)
+})
+
 test('the video seeks on late entry, corrects small drift smoothly and pauses on exit', () => {
   const video = {
     readyState: 0, currentTime: 0, duration: 181.083, paused: true, seeking: false, playbackRate: 1,

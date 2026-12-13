@@ -1,6 +1,6 @@
 import { PARTY_TRACKS, type DanceClock, type PartyTrack } from './party-dance'
 
-export const VIDEO_TRACKS = ['takedown', 'howItsDone'] as const
+export const VIDEO_TRACKS = ['takedown', 'howItsDone', 'yourIdol'] as const
 export type VideoTrack = typeof VIDEO_TRACKS[number]
 const upcoming = new Map<PartyTrack, VideoTrack>()
 for (const id of VIDEO_TRACKS) {
@@ -12,7 +12,7 @@ export function hasVideo(track: PartyTrack | undefined): track is VideoTrack {
   return VIDEO_TRACKS.some(id => id === track)
 }
 
-// Both silent videos follow the playlist MP3 timeline. Takedown's intro is
+// The silent videos follow the playlist MP3 timeline. Takedown's intro is
 // shorter by 2.91 s and its dialogue break longer by 1.165 s than the upload.
 export function projectorCue(clock: DanceClock | undefined, visible: boolean) {
   if (!visible || !clock?.track) return
