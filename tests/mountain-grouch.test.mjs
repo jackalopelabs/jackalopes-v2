@@ -6,6 +6,9 @@ const result = await build({ stdin: { contents: `
   export * from './src/game/bedside-lamps'
   export * from './src/game/mountain-grouch'
   export * from './src/game/grouch-timing'
+  export * from './src/game/ribbon-snare'
+  export * from './src/game/snare-wreath'
+  export * from './src/game/terrain/water-physics'
   export * from './src/game/cave-rabbit-hole'
   export * from './src/game/cave-party-state'
   export * from './src/game/water-sharks'
@@ -14,14 +17,14 @@ const result = await build({ stdin: { contents: `
   export * from './src/game/terrain/level-document'
   export * from './src/game/christmas-presents'
 `, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', write: false })
-const { createBedtime, createCaveSwitchPeer, DEPART_MS, createGrouch, createSpiralWaterslide, createCavePartyPeer, createSharkPeer, normalizeTerrainLevel,
+const { snareWreath, snareSpot, createSnareHold, HOLD_MS, SWITCH_STOP, terrainHeightAt, createBedtime, createCaveSwitchPeer, DEPART_MS, createGrouch, createSpiralWaterslide, createCavePartyPeer, createSharkPeer, normalizeTerrainLevel,
   registerAdventureDestructible, destroyAdventureObject, getAdventureDestructionState, caveFloorAt, GROUCH_ID,
   PRESENTS, CUT_MS, LOOT, HOME_MS, RESTORE_MS, NEXT_VISIT_MS, lootCount } = await import('data:text/javascript;base64,' +
     Buffer.from(result.outputFiles[0].text).toString('base64'))
 const level = normalizeTerrainLevel(JSON.parse(readFileSync(new URL('./fixtures/adventure-valley.json', import.meta.url))))
 const shore = { x: 0, y: -20, z: -170, swimming: false, enabled: true, riding: false, immune: false }
 
-function game(t) {
+function game(t, turnOn = true) {
   const start = Date.now()
   let now = start
   t.mock.method(Date, 'now', () => now)
@@ -33,8 +36,8 @@ function game(t) {
     return { peer, grouch }
   }
   const { peer, grouch } = join('one')
-  peer.set(true)
-  const jump = ms => { now = start + ms; peer.tickRaid(now) }
+  if (turnOn) peer.set(true)
+  const jump = ms => { now = start + ms; peer.tickRaid(now, grouch.catchTime) }
   return { peer, grouch, jump, start, join, queue }
 }
 
@@ -291,4 +294,109 @@ test('lights out during escape lets Crank climb to the den before he rides down 
   assert.equal(grouch.raid.again, undefined)
   assert.deepEqual(grouch.route(DEPART_MS), grouch.route(HOME_MS))
   assert(grouch.route(DEPART_MS + 1000).riding)
+})
+
+const floor = caveFloorAt(level, -22, -186)
+const switchSpot = { ...SWITCH_STOP, y: floor }
+
+test('ribbon placement snaps by the switch, allows dry ground elsewhere and requires a steady hold', () => {
+  const p = { ...shore, x: -21.9, y: floor + 1.85, z: -186.4, grounded: true }
+  assert.deepEqual(snareSpot(level, p), switchSpot)
+  const spot = { x: -5, y: floor, z: -176 }
+  assert.deepEqual(snareSpot(level, { ...p, ...spot, y: floor + 1.85 }), spot)
+  const mountain = createGrouch(level).home
+  assert.equal(snareSpot(level, { ...p, ...mountain, y: mountain.y + 1.85 }).y, terrainHeightAt(level, mountain.x, mountain.z))
+  assert.deepEqual(snareSpot(level, { ...p, grounded: false }), switchSpot)
+  for (const invalid of [{ swimming: true }, { riding: true }, { enabled: false }, { grounded: false, y: floor + 3 }])
+    assert.equal(snareSpot(level, { ...p, ...invalid }), undefined)
+  const hold = createSnareHold()
+  assert.equal(hold(true, spot, 0), 0)
+  assert.equal(hold(true, spot, HOLD_MS / 2), .5)
+  assert.equal(hold(true, switchSpot, HOLD_MS), 0)
+  assert.equal(hold(false, switchSpot, HOLD_MS + 500), 0)
+  assert.equal(hold(true, switchSpot, 3000), 0)
+  assert.equal(hold(true, switchSpot, 3000 + HOLD_MS), 1)
+  assert.equal(hold(true, switchSpot, 9000), 0)
+})
+
+test('a trap set before the party wins even across a skipped frame, then needs resetting', t => {
+  const { peer, grouch, jump, start } = game(t, false)
+  peer.placeSnare(switchSpot)
+  peer.set(true)
+  jump(28000)
+  assert(!grouch.raid.defeat)
+  jump(CUT_MS + 150)
+  assert(grouch.raid.defeat.snared)
+  assert(grouch.raid.defeat.at < start + CUT_MS)
+  assert.equal(peer.snare, undefined)
+  assert.equal(peer.state.startedAt, start)
+  assert(peer.state.on)
+  jump(48000)
+  assert.equal(lootCount(grouch.raid, Date.now()), 0)
+  jump(NEXT_VISIT_MS)
+  jump(NEXT_VISIT_MS + CUT_MS)
+  assert(!peer.state.on)
+  assert(!grouch.raid.defeat)
+})
+
+test('a shared ribbon can move, catches in the aisle, and stays spent on echoes and late joins', t => {
+  const { peer, grouch, jump, join, queue, start } = game(t)
+  const b = join('two')
+  peer.placeSnare({ x: 15, y: floor, z: -180 })
+  queue.splice(0).forEach(e => b.peer.receive(e))
+  b.peer.placeSnare({ x: -5, y: floor, z: -175.9 })
+  const placed = queue.shift()
+  peer.receive(placed)
+  assert.deepEqual(peer.snare, b.peer.snare)
+  jump(26500)
+  assert(grouch.raid.defeat.snared)
+  assert(grouch.raid.defeat.at < start + 26000)
+  b.peer.receive(queue.shift())
+  b.peer.receive(placed)
+  assert.equal(b.peer.snare, undefined)
+  assert.deepEqual(b.grouch.raid, grouch.raid)
+  const late = join('late')
+  late.peer.request()
+  peer.receive(queue.shift())
+  late.peer.receive(queue.shift())
+  late.peer.receive(placed)
+  assert.equal(late.peer.snare, undefined)
+  assert.deepEqual(late.grouch.raid, grouch.raid)
+  late.peer.placeSnare(switchSpot)
+  peer.receive(queue.shift())
+  assert(peer.snare)
+})
+
+test('wrong level, invalid coordinates and placing behind him cannot retroactively save the music', t => {
+  const { peer, jump, grouch } = game(t)
+  peer.placeSnare({ ...switchSpot, y: floor + 40 })
+  peer.receive({ event_type: 'cave_party_snare', snare: { ...peer.snare, revision: 30, x: Infinity } })
+  assert.equal(peer.snare.x, SWITCH_STOP.x)
+  jump(30500)
+  peer.placeSnare({ x: -5, y: floor, z: -175.9 })
+  jump(CUT_MS)
+  assert(!grouch.raid.defeat)
+  assert(!peer.state.on)
+  assert(peer.snare)
+})
+
+test('catching the thief by a present returns the loot without turning music back on', t => {
+  const { peer, jump, grouch } = game(t)
+  jump(CUT_MS)
+  jump(36500)
+  assert.equal(lootCount(grouch.raid, Date.now()), 1)
+  const { x, y, z } = grouch.route(41000)
+  peer.placeSnare({ x, y, z })
+  jump(41400)
+  assert(grouch.raid.defeat.snared)
+  assert.equal(lootCount(grouch.raid, Date.now()), 0)
+  assert(!peer.state.on)
+})
+
+test('all ribbon and bow pieces merge into a visible marker', () => {
+  const ring = snareWreath()
+  ring.computeBoundingSphere()
+  assert(ring.boundingSphere.radius > 1 && ring.boundingSphere.radius < 2)
+  assert.equal(ring.attributes.position.count, ring.attributes.color.count)
+  ring.dispose()
 })

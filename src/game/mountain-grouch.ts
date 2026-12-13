@@ -2,14 +2,15 @@ import { caveFloorAt, caveLayout } from './adventure-caves'
 import { createSpiralWaterslide } from './cave-rabbit-hole'
 import { terrainHeightAt } from './terrain/water-physics'
 import { PARTY_SWITCH } from './cave-party-room'
+import { SNARE_RADIUS, SWITCH_STOP, POP_MS, type Snare } from './ribbon-snare'
 import { PRESENTS } from './christmas-presents'
-import { DEPART_MS, CLIMB_MS, CUT_MS, HOME_MS, LOOT, RESTORE_MS, lootCount } from './grouch-timing'
+import { DEPART_MS, CLIMB_MS, CUT_MS, HOME_MS, LOOT, RESTORE_MS, lootCount, type Raid } from './grouch-timing'
 import type { TerrainLevelDocument } from './terrain/level-document'
 import type { createCavePartyPeer } from './cave-party-state'
 import type { SharkSwimmer } from './water-sharks'
 
 const [first, second, third] = LOOT.map(({ gift }) => PRESENTS[gift])
-const switchX = PARTY_SWITCH.x + .55, switchZ = PARTY_SWITCH.z + .67
+const { x: switchX, z: switchZ } = SWITCH_STOP
 // Seconds, x, z. Cross the dance aisle, reach over each box, then take
 // a victory lap through the lake before doubling back past the sauna.
 const theftAndEscape = [
@@ -74,8 +75,26 @@ export function createGrouch(level: TerrainLevelDocument) {
       t < 37 ? Math.PI / 2 : t < 43 ? Math.PI : -.2
     return { x, z, y: Math.max(floor, water - .77), yaw, idle, swimming: floor < water - .77, riding: false }
   }
+  // Search the shared route once per placement or trip, independent of frame
+  // rate. Never test the slide overhead against a ribbon on the cave floor.
+  let cached: { snare: Snare; raid: Raid; at?: number } | undefined
+  function catchTime(snare: Snare, raid: Raid) {
+    if (cached?.snare === snare && cached.raid === raid) return cached.at
+    cached = { snare, raid }
+    const from = Math.max(DEPART_MS, snare.at - raid.start)
+    for (const [start, end] of [[DEPART_MS, 3999], [21000, 62999], [81000, HOME_MS]]) {
+      for (let ms = Math.max(from, start); ms <= end; ms += 40) {
+        const p = route(ms)
+        if (!p.swimming && !p.riding && Math.abs(p.y - snare.y) < .8 &&
+            Math.hypot(p.x - snare.x, p.z - snare.z) <= SNARE_RADIUS) {
+          cached.at = raid.start + ms
+          return cached.at
+        }
+      }
+    }
+  }
   return {
-    home, route,
+    home, route, catchTime,
     bind(value: typeof peer) { peer = value },
     get raid() { return peer?.state.raid },
     stolen(index: number, now: number) {
@@ -96,6 +115,11 @@ export function createGrouch(level: TerrainLevelDocument) {
       if (!raid) return ''
       const age = now - raid.start
       if (age >= RESTORE_MS) return ''
+      if (raid.defeat?.snared) {
+        const elapsed = now - raid.defeat.at
+        if (elapsed < POP_MS) return '🎀 Gotcha! Crank is upside down!'
+        return elapsed < POP_MS + 2200 ? '✨ POOF! Presents saved!' : ''
+      }
       if (raid.defeat) return now - raid.defeat.at > 3800 ? '' : raid.defeat.shark === undefined
         ? '💥 You stopped Crank! Presents safe!' : '🦈 GULP! The sharks saved Christmas!'
       if (raid.bedtime && age < 20000) return '🤫 Lights out! Crank is coming down the spiral slide!'

@@ -13,7 +13,7 @@ export const LOOT = [
   { gift: 11, at: 42_000 },
 ] as const
 
-export type Raid = { start: number; bedtime?: string; quiet?: boolean; again?: boolean; cut?: boolean; pausedMs?: number; defeat?: { at: number; shark?: number } }
+export type Raid = { start: number; bedtime?: string; quiet?: boolean; again?: boolean; cut?: boolean; pausedMs?: number; defeat?: { at: number; shark?: number; snared?: boolean } }
 
 export function readRaid(raid: Raid | undefined, now: number): Raid | undefined {
   if (!raid || !Number.isSafeInteger(raid.start) || raid.start <= 0 || raid.start > now + 5000) return
@@ -28,7 +28,7 @@ export function readRaid(raid: Raid | undefined, now: number): Raid | undefined 
     result.pausedMs = raid.pausedMs
   const hit = raid.defeat
   if (hit && Number.isSafeInteger(hit.at) && hit.at >= raid.start && hit.at < raid.start + RESTORE_MS && hit.at <= now + 5000) {
-    if (hit.shark === undefined) result.defeat = { at: hit.at }
+    if (hit.shark === undefined) result.defeat = hit.snared === true ? { at: hit.at, snared: true } : { at: hit.at }
     else if (Number.isInteger(hit.shark) && hit.shark >= 0 && hit.shark < 4 && hit.at - raid.start >= 46_000 && hit.at - raid.start < 60_000)
       result.defeat = { at: hit.at, shark: hit.shark }
   }

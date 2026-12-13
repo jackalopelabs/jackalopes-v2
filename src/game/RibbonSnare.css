@@ -1,0 +1,15 @@
+.ribbon-snare {
+  position: absolute; left: 18px; top: 44%; display: grid;
+  grid-template-columns: auto auto; gap: 2px 9px; align-items: center;
+  padding: 10px 15px 12px 11px; text-align: left; overflow: hidden;
+  font: 13px system-ui, sans-serif; color: #fff6f9; background: linear-gradient(120deg, #461835ec, #171834ed);
+  box-shadow: 0 4px 14px #15062055; border: 1px solid #ff95bbbc; border-radius: 16px;
+  user-select: none; -webkit-touch-callout: none; touch-action: none; pointer-events: auto; cursor: pointer;
+}
+.ribbon-snare span { grid-row: span 2; font-size: 24px; }
+.ribbon-snare small { color: #ffc4dc; font-weight: 700; letter-spacing: .06em; }
+.ribbon-snare div { position: absolute; inset: auto 0 0; height: 5px; transform-origin: left; background: #70ffdc; }
+@media (pointer: coarse), (max-width: 650px) {
+  .ribbon-snare { left: 8px; top: 28%; font-size: 11px; padding: 7px 10px 10px; max-width: 142px; }
+  .ribbon-snare small { display: none; }
+}

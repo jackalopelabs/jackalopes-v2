@@ -8,6 +8,8 @@ import { PRESENTS } from './christmas-presents'
 import { grouchModel, stolenBoxes } from './grouch-model'
 import { CLIMB_MS, CUT_MS, GROUCH_ID, HOME_MS, LOOT, RESTORE_MS, lootCount } from './grouch-timing'
 import type { Grouch } from './mountain-grouch'
+import { SnareMagic } from './SnareMagic'
+import { POP_MS } from './ribbon-snare'
 
 export function MountainGrouch({ grouch }: { grouch: Grouch }) {
   const root = useRef<THREE.Group>(null), puppet = useRef<THREE.Group>(null)
@@ -53,7 +55,9 @@ export function MountainGrouch({ grouch }: { grouch: Grouch }) {
     const p = grouch.route(ms)
     const reduced = atmosphere?.reducedMotion
     const gulp = hit?.shark !== undefined
-    const u = Math.min(1, age / (gulp ? 510 : 740))
+    const snared = hit?.snared
+    const burstAge = snared ? age - POP_MS : age
+    const u = THREE.MathUtils.clamp(burstAge / (snared ? 240 : gulp ? 510 : 740), 0, 1)
     const time = now / 1000
     const nearby = camera.position.z < -105 && (camera.position.y < -5 || camera.position.distanceTo(home) < 16)
     const message = nearby ? grouch.hint(now) : ''
@@ -63,11 +67,12 @@ export function MountainGrouch({ grouch }: { grouch: Grouch }) {
       cue.current.quaternion.copy(camera.quaternion)
       cue.current.translateZ(-1)
     }
-    root.current.visible = !hit || age < 1200
+    root.current.visible = !hit || burstAge < 1200
     if (!root.current.visible) return
     root.current.position.set(p.x, p.y, p.z)
     const yaw = root.current.rotation.y
-    root.current.rotation.y += Math.atan2(Math.sin(p.yaw - yaw), Math.cos(p.yaw - yaw)) *
+    const targetYaw = snared ? Math.atan2(camera.position.x - p.x, camera.position.z - p.z) : p.yaw
+    root.current.rotation.y += Math.atan2(Math.sin(targetYaw - yaw), Math.cos(targetYaw - yaw)) *
       (p.riding ? 1 : 1 - Math.exp(-delta * 14))
     const step = p.idle || reduced ? 0 : Math.sin(time * (p.swimming ? 7 : 14))
     const reach = raid?.quiet ? 0 : Math.max(0, 1 - Math.abs(ms - CUT_MS) / 580)
@@ -77,7 +82,7 @@ export function MountainGrouch({ grouch }: { grouch: Grouch }) {
     const hop = hit && !reduced ? Math.sin(u * Math.PI) : 0
     const body = puppet.current
     body.visible = !hit || u < 1
-    body.position.y = .104 * Math.abs(step) + reach * .25 - grab * .165 + (gulp ? .1 * hop + .54 * u : 1.6 * hop)
+    body.position.set(0, .104 * Math.abs(step) + reach * .25 - grab * .165 + (gulp ? .1 * hop + .54 * u : 1.6 * hop), 0)
     body.rotation.set((p.idle ? 0 : .19) + .46 * grab, reduced || !hit ? 0 : u * Math.PI * 2, step * .08)
     body.scale.setScalar(hit ? (1 - u * u) : 1)
     tail.current.rotation.y = reduced ? 0 : .32 * Math.sin(time * 5)
@@ -89,6 +94,22 @@ export function MountainGrouch({ grouch }: { grouch: Grouch }) {
       legs.current[i].rotation.x = ridingDown ? -1.4 : step * side * .86
       arms.current[i].rotation.set(-.3 - side * step * .83 - grab * .95 - reach * 1.98, 0,
         side * (ridingDown ? 2.2 : p.swimming ? 1.24 : .32))
+    }
+    if (snared) {
+      const lift = THREE.MathUtils.smoothstep(age, 0, 620)
+      const swing = reduced ? 0 : Math.sin(age * .005) * Math.exp(-age / 2700)
+      const kick = reduced ? 0 : Math.sin(age * .018)
+      const bounce = reduced ? 0 : Math.sin(Math.max(0, age - 620) * .013) * Math.exp(-Math.max(0, age - 620) / 650)
+      body.position.set(.66 * lift * swing, (3.92 + .48 * bounce) * lift - u, 0)
+      body.rotation.set(0, 0, Math.PI * THREE.MathUtils.smoothstep(age, 190, 670) + swing * .36)
+      body.scale.setScalar((1 + .16 * hop) * (1 - u * u))
+      head.current.rotation.y = .48 * kick
+      tail.current.rotation.y = .75 * kick
+      for (let i = 0; i < 2; i++) {
+        legs.current[i].rotation.x = 0
+        const side = i ? 1 : -1
+        arms.current[i].rotation.set(.45 * side * kick, 0, side * 1.9 + kick * .86)
+      }
     }
     let stack = 0
     for (let i = 0; i < LOOT.length; i++) {
@@ -105,12 +126,16 @@ export function MountainGrouch({ grouch }: { grouch: Grouch }) {
       parcel.rotation.set(0, i * .42, stashed ? 0 : .045 * Math.cos(time * 4 + i))
     }
     const spray = burst.current
-    spray.visible = !!hit && !reduced
+    spray.visible = !!hit && burstAge >= 0 && !reduced
     if (!spray.visible) return
-    const f = age / 1200
+    const f = burstAge / 1200
     for (let i = 0; i < spray.count; i++) {
       const a = i * 2.4, r = f * (1 + i % 5 * .38)
       dummy.position.set(Math.sin(a) * r, .95 + (5 + i % 6) * f * (1 - f) - f, Math.cos(a) * r)
+      if (snared) {
+        dummy.position.x *= 1.45
+        dummy.position.y += 2 - 1.6 * f
+      }
       dummy.rotation.set(a, 6 * f, a + 9 * f)
       dummy.scale.set(.096, .18, .08).multiplyScalar(1 - f * f)
       dummy.updateMatrix()
@@ -134,6 +159,7 @@ export function MountainGrouch({ grouch }: { grouch: Grouch }) {
           <mesh geometry={lid} material={cloth} position={[0, PRESENTS[LOOT[i].gift].height, 0]} />
         </group>)}
       </group>
+      <SnareMagic grouch={grouch} puppet={puppet} />
       <instancedMesh ref={burst} args={[undefined, undefined, 32]} visible={false} frustumCulled={false}>
         <octahedronGeometry /><meshBasicMaterial color="#ffdf77" toneMapped={false} />
       </instancedMesh>

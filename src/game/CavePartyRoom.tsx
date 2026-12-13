@@ -22,6 +22,7 @@ import { updateDanceClock } from './party-dance'
 import { PartyMusicControls } from './PartyMusicControls'
 import { PartyDanceFloor } from './PartyDanceFloor'
 import { PartyProjector } from './PartyProjector'
+import { RibbonSnare } from './RibbonSnare'
 import { hasVideo } from './party-projector'
 import freeTrack from '../assets/audio/free.mp3'
 import whatItSoundsLikeTrack from '../assets/audio/what-it-sounds-like.mp3'
@@ -103,7 +104,7 @@ export function CavePartyRoom({ level, santa, grouch, shell, quality, reducedMot
     return () => preference.removeEventListener('change', update)
   }, [])
   useFrame(() => {
-    if (grouch) peer.tickRaid(Date.now())
+    if (grouch) peer.tickRaid(Date.now(), grouch.catchTime)
     santa?.syncParty(peer.state)
     const start = peer.state.on ? peer.state.startedAt ?? localStart : undefined
     const playhead = music.current?.update(level, window.__localPlayerPosition, start)
@@ -126,6 +127,7 @@ export function CavePartyRoom({ level, santa, grouch, shell, quality, reducedMot
   if (floor === null) return null
   return <group name="cave-party-room" userData={{ holographicSkip: true, excludeHolographicVision: true }}>
     <PartyVisuals {...{ level, shell, quality, on, peer }} reducedMotion={overrideMotion ?? osReduced} />
+    {grouch && <RibbonSnare level={level} peer={peer} />}
     <HotTubPartySteam level={level} quality={quality} />
     <group name="cave-party-wall-switch" position={[PARTY_SWITCH.x, floor, PARTY_SWITCH.z]} rotation={[0, PARTY_SWITCH.yaw, 0]}>
       <mesh position={[0, 1.74, 0]}><boxGeometry args={[1.45, 1.45, .09]} /><meshStandardMaterial color="#263044" roughness={.6} metalness={.35} /></mesh>

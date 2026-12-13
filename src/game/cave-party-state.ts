@@ -3,6 +3,8 @@ import { PARTY_TRACKS, PLAYLIST_MS, partyPosition } from './party-dance'
 import type { createBedtime } from './bedside-lamps'
 import { DEPART_MS, HOME_MS, CUT_MS, NEXT_VISIT_MS, RESTORE_MS, readRaid, type Raid } from './grouch-timing'
 import { santaStartForSwitch } from './santa-timing'
+import { readSnare, type Snare } from './ribbon-snare'
+import type { PartyPoint } from './cave-party-room'
 
 /** Independent room register. Logical versions avoid client clock skew; actor breaks ties. */
 export type CavePartyState = { on: boolean; revision: number; actor: string; startedAt?: number; santaStart?: number; raid?: Raid }
@@ -33,7 +35,7 @@ export function applyCavePartyState(current: CavePartyState, candidate: unknown)
   return result
 }
 
-type PartyEvent = { event_type: string; state?: unknown; desk?: unknown; target?: string; player?: string }
+type PartyEvent = { event_type: string; state?: unknown; desk?: unknown; snare?: unknown; target?: string; player?: string }
 /** The same peer request/snapshot relay as the sauna, with its own event namespace. */
 export function createCavePartyPeer(actor: string, send: (event: PartyEvent) => void,
   playerId: () => string | null | undefined, changed: (state: CavePartyState) => void) {
@@ -48,6 +50,7 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
   bedtime?: ReturnType<typeof createBedtime>) {
   const events = switchEvents(channel)
   let desk: Desk = { ...DEFAULT_MIX, revision: 0, actor: '' }
+  let snare: Snare | undefined
   let state = { ...INITIAL_CAVE_PARTY, on: channel !== 'cave_party' }
   const accept = (candidate: unknown, snapshot = false) => {
     const next = applyCavePartyState(state, candidate)
@@ -65,11 +68,20 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
   function publish(update: Partial<CavePartyState>) {
     if (state.revision >= Number.MAX_SAFE_INTEGER) return
     accept({ ...state, ...update, revision: state.revision + 1, actor })
-    send({ event_type: events.set, state })
+    send({ event_type: events.set, state, snare })
   }
   return {
     get state() { return state },
     get desk() { return desk },
+    get snare() { return snare?.spent ? undefined : snare },
+    placeSnare(point: PartyPoint) {
+      if (channel !== 'cave_party') return
+      const now = Date.now()
+      const next = readSnare(snare, { ...point, at: now, actor, revision: (snare?.revision ?? 0) + 1, spent: false }, now)
+      if (next === snare) return
+      snare = next
+      send({ event_type: 'cave_party_snare', snare })
+    },
     mix(update: Partial<Mix>) {
       if (channel !== 'cave_party' || !state.on) return
       const next = readDesk(desk, { ...desk, ...update, revision: desk.revision + 1, actor })
@@ -95,7 +107,7 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
       // loop for track one to keep dancers on the floor through the wrap.
       publish({ startedAt: now - (next.start || PLAYLIST_MS) })
     },
-    tickRaid(now: number) {
+    tickRaid(now: number, catchTime?: (snare: Snare, raid: Raid) => number | undefined) {
       if (channel !== 'cave_party') return
       const raid = state.raid
       const age = raid ? now - raid.start : 0
@@ -116,6 +128,14 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
       }
       if (!raid) return
       if (state.on && age >= NEXT_VISIT_MS) return publish({ raid: { start: now } })
+      if (snare && !snare.spent && !raid.defeat && age < RESTORE_MS && catchTime) {
+        const at = catchTime(snare, raid)
+        // Resolve in route order, even if a slow frame crosses the switch deadline.
+        if (at !== undefined && at <= now && (raid.cut || at <= raid.start + CUT_MS || age >= CUT_MS + 1600)) {
+          snare = { ...snare, spent: true }
+          return publish({ raid: { ...raid, defeat: { at, snared: true } } })
+        }
+      }
       if (raid.cut || raid.defeat || age < CUT_MS || age >= CUT_MS + 1600) return
       // Only the thief pauses the playlist. Manual switches retain their normal restart.
       const pausedMs = state.on && state.startedAt ? Math.max(0, now - state.startedAt) : undefined
@@ -134,11 +154,13 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
       const event = candidate as PartyEvent
       if (event.event_type === events.set) accept(event.state)
       const snapshot = event.event_type === events.snapshot && !!event.target && event.target === playerId()
+      if (channel === 'cave_party' && (snapshot || event.event_type === events.set || event.event_type === 'cave_party_snare'))
+        snare = readSnare(snare, event.snare, Date.now())
       if (snapshot) accept(event.state, true)
       if (channel === 'cave_party' && (snapshot || event.event_type === 'cave_party_lights')) desk = readDesk(desk, event.desk)
       if (event.event_type === events.request && typeof event.player === 'string' &&
         event.player && event.player.length <= 120 && event.player !== playerId()) {
-        send({ event_type: events.snapshot, target: event.player, state, desk: channel === 'cave_party' ? desk : undefined })
+        send({ event_type: events.snapshot, target: event.player, state, snare, desk: channel === 'cave_party' ? desk : undefined })
       }
     },
   }
