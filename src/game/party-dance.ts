@@ -18,12 +18,14 @@ export const HOW_ITS_DONE_MS = 183832
 export const GOLDEN_MS = 198832
 export const YOUR_IDOL_MS = 119838
 export const FREE_MS = 191983
+export const WHAT_IT_SOUNDS_LIKE_MS = 152944
 const TAKEDOWN_START = ROCKIN_MS + SNOW_MS
 const HOW_ITS_DONE_START = TAKEDOWN_START + TAKEDOWN_MS
 const GOLDEN_START = HOW_ITS_DONE_START + HOW_ITS_DONE_MS
 const YOUR_IDOL_START = GOLDEN_START + GOLDEN_MS
 const FREE_START = YOUR_IDOL_START + YOUR_IDOL_MS
-export const PLAYLIST_MS = FREE_START + FREE_MS
+const WHAT_IT_SOUNDS_LIKE_START = FREE_START + FREE_MS
+export const PLAYLIST_MS = WHAT_IT_SOUNDS_LIKE_START + WHAT_IT_SOUNDS_LIKE_MS
 
 // [recording ms, beat] — Golden's piano bridge slows between two 123 BPM sections.
 const GOLDEN_CUES = [
@@ -37,6 +39,13 @@ const YOUR_IDOL_CUES = [[14450, 0], [110450, 144], [111015, 145]] as const
 
 // Free's piano and drums follow 140 BPM with a shorter lead-in to the first chorus.
 const FREE_CUES = [[10450, 0], [37879, 64], [44190, 80], [181333, 400]] as const
+
+// The film clip builds from 106 BPM through a faster bridge to a 120 BPM finale.
+const WHAT_IT_SOUNDS_LIKE_CUES = [
+  [5855, 0], [55660, 88], [56790, 90], [61575, 98], [68350, 110], [70620, 114],
+  [72685, 118], [77130, 126], [81480, 134], [86530, 144], [90605, 152],
+  [96195, 163], [111970, 194], [116035, 202], [118040, 206], [149540, 269], [150000, 270],
+] as const
 
 function cueBeat(ms: number, cues: readonly (readonly [number, number])[]) {
   if (ms <= cues[0][0]) return 0
@@ -86,7 +95,10 @@ export const PARTY_TRACKS = [
   { id: 'yourIdol', title: 'Your Idol', artist: 'Saja Boys',
     start: YOUR_IDOL_START, end: FREE_START, first: YOUR_IDOL_CUES[0][0], last: YOUR_IDOL_CUES[YOUR_IDOL_CUES.length - 1][0] },
   { id: 'free', title: 'Free', artist: 'Rumi & Jinu',
-    start: FREE_START, end: PLAYLIST_MS, first: FREE_CUES[0][0], last: FREE_CUES[FREE_CUES.length - 1][0] },
+    start: FREE_START, end: WHAT_IT_SOUNDS_LIKE_START, first: FREE_CUES[0][0], last: FREE_CUES[FREE_CUES.length - 1][0] },
+  { id: 'whatItSoundsLike', title: 'What It Sounds Like', artist: 'HUNTR/X',
+    start: WHAT_IT_SOUNDS_LIKE_START, end: PLAYLIST_MS,
+    first: WHAT_IT_SOUNDS_LIKE_CUES[0][0], last: WHAT_IT_SOUNDS_LIKE_CUES[WHAT_IT_SOUNDS_LIKE_CUES.length - 1][0] },
 ] as const
 export type PartyTrack = typeof PARTY_TRACKS[number]['id']
 
@@ -106,6 +118,7 @@ function trackBeat(id: PartyTrack, ms: number) {
   if (id === 'golden') return cueBeat(ms, GOLDEN_CUES)
   if (id === 'yourIdol') return cueBeat(ms, YOUR_IDOL_CUES)
   if (id === 'free') return cueBeat(ms, FREE_CUES)
+  if (id === 'whatItSoundsLike') return cueBeat(ms, WHAT_IT_SOUNDS_LIKE_CUES)
   if (id === 'howItsDone') {
     const before = Math.max(0, Math.min(ms, HOW_ITS_DONE_BREAK) - HOW_ITS_DONE_FIRST)
     const after = Math.max(0, Math.min(ms, HOW_ITS_DONE_LAST) - HOW_ITS_DONE_RESUME)

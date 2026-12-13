@@ -64,18 +64,30 @@ test('Your Idol preloads during Golden, plays through the choir and hands off to
   assert.equal(cue(sixth + 14550, (sixth + 14450) / 1000).seconds, 14.45)
   assert.equal(clock.pulse, 1)
   assert.equal(cue(end - 1).track, 'yourIdol')
-  assert.deepEqual(cue(end), { track: 'free', seconds: 0, preload: undefined })
+  assert.deepEqual(cue(end), { track: 'free', seconds: 0, preload: 'whatItSoundsLike' })
   assert.equal(cue(PLAYLIST_MS + sixth + 91783).seconds, 91.783)
 })
 
-test('Free follows the audible playhead, catches up on late entry and clears on wrap', () => {
+test('Free follows the audible playhead and preloads What It Sounds Like on late entry', () => {
   const clock = createDanceClock(), start = 3000, seventh = PARTY_TRACKS[6].start
   updateDanceClock(clock, start + seventh + 44400, start, (seventh + 44190) / 1000)
   assert.equal(projectorCue(clock, true).seconds, 44.19)
   updateDanceClock(clock, start + PLAYLIST_MS + seventh + 139500, start)
-  assert.deepEqual(projectorCue(clock, true), { track: 'free', seconds: 139.5, preload: undefined })
-  updateDanceClock(clock, start + 2 * PLAYLIST_MS - 1, start)
+  assert.deepEqual(projectorCue(clock, true), { track: 'free', seconds: 139.5, preload: 'whatItSoundsLike' })
+})
+
+test('What It Sounds Like takes over from Free, syncs on late entry and clears on wrap', () => {
+  const clock = createDanceClock(), start = 3000, eighth = PARTY_TRACKS[7].start
+  updateDanceClock(clock, start + eighth - 1, start)
   assert.equal(projectorCue(clock, true).track, 'free')
+  updateDanceClock(clock, start + eighth, start)
+  assert.deepEqual(projectorCue(clock, true), { track: 'whatItSoundsLike', seconds: 0, preload: undefined })
+  updateDanceClock(clock, start + eighth + 96200, start, (eighth + 96195) / 1000)
+  assert.equal(projectorCue(clock, true).seconds, 96.195)
+  updateDanceClock(clock, start + PLAYLIST_MS + eighth + 134040, start)
+  assert.equal(projectorCue(clock, true).seconds, 134.04)
+  updateDanceClock(clock, start + 2 * PLAYLIST_MS - 1, start)
+  assert.equal(projectorCue(clock, true).track, 'whatItSoundsLike')
   updateDanceClock(clock, start + 2 * PLAYLIST_MS, start)
   assert.equal(projectorCue(clock, true).track, undefined)
 })

@@ -1,6 +1,6 @@
 import { PARTY_TRACKS, type DanceClock, type PartyTrack } from './party-dance'
 
-export const VIDEO_TRACKS = ['takedown', 'howItsDone', 'yourIdol', 'free'] as const
+export const VIDEO_TRACKS = ['takedown', 'howItsDone', 'yourIdol', 'free', 'whatItSoundsLike'] as const
 export type VideoTrack = typeof VIDEO_TRACKS[number]
 const upcoming = new Map<PartyTrack, VideoTrack>()
 for (const id of VIDEO_TRACKS) {

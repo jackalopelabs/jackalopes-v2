@@ -13,12 +13,15 @@ import yourIdol from '../assets/video/your-idol.mp4'
 import yourIdolPoster from '../assets/video/your-idol-poster.jpg'
 import free from '../assets/video/free.mp4'
 import freePoster from '../assets/video/free-poster.jpg'
+import whatItSoundsLike from '../assets/video/what-it-sounds-like.mp4'
+import whatItSoundsLikePoster from '../assets/video/what-it-sounds-like-poster.jpg'
 
 const movies = {
   takedown: { movieUrl: takedown, posterUrl: takedownPoster },
   howItsDone: { movieUrl: howItsDone, posterUrl: howItsDonePoster },
   yourIdol: { movieUrl: yourIdol, posterUrl: yourIdolPoster },
   free: { movieUrl: free, posterUrl: freePoster },
+  whatItSoundsLike: { movieUrl: whatItSoundsLike, posterUrl: whatItSoundsLikePoster },
 }
 
 const screenZ = -181.3

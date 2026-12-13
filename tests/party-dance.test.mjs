@@ -11,7 +11,8 @@ const compiled = await build({
   `, resolveDir: process.cwd() },
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
-const { ROCKIN_MS, SNOW_MS, TAKEDOWN_MS, HOW_ITS_DONE_MS, GOLDEN_MS, YOUR_IDOL_MS, FREE_MS, PLAYLIST_MS, PARTY_TRACKS,
+const { ROCKIN_MS, SNOW_MS, TAKEDOWN_MS, HOW_ITS_DONE_MS, GOLDEN_MS, YOUR_IDOL_MS, FREE_MS,
+  WHAT_IT_SOUNDS_LIKE_MS, PLAYLIST_MS, PARTY_TRACKS,
   partyPosition, songBeat, createDanceClock, updateDanceClock, giftsBusy, ENTRANCE, danceToy,
   DANCE_SLOTS, FLOOR_X, FLOOR_Z, PRESENTS, soloAmount } =
   await import('data:text/javascript;base64,' + Buffer.from(compiled.outputFiles[0].contents).toString('base64'))
@@ -57,12 +58,14 @@ test('the songs play in order and wrap at the exact decoded boundaries', () => {
   const fifth = fourth + HOW_ITS_DONE_MS
   const sixth = fifth + GOLDEN_MS
   const seventh = sixth + YOUR_IDOL_MS
+  const eighth = seventh + FREE_MS
   assert.equal(TAKEDOWN_MS, 181092)
   assert.equal(HOW_ITS_DONE_MS, 183832)
   assert.equal(GOLDEN_MS, 198832)
   assert.equal(YOUR_IDOL_MS, 119838)
   assert.equal(FREE_MS, 191983)
-  assert.equal(PLAYLIST_MS, seventh + FREE_MS)
+  assert.equal(WHAT_IT_SOUNDS_LIKE_MS, 152944)
+  assert.equal(PLAYLIST_MS, eighth + WHAT_IT_SOUNDS_LIKE_MS)
   for (const [elapsed, index, id, offset, remaining] of [
     [0, 0, 'rockin', 0, ROCKIN_MS],
     [ROCKIN_MS, 1, 'snow', 0, SNOW_MS],
@@ -76,7 +79,9 @@ test('the songs play in order and wrap at the exact decoded boundaries', () => {
     [sixth, 5, 'yourIdol', 0, YOUR_IDOL_MS],
     [seventh - 1, 5, 'yourIdol', YOUR_IDOL_MS - 1, 1],
     [seventh, 6, 'free', 0, FREE_MS],
-    [PLAYLIST_MS - 1, 6, 'free', FREE_MS - 1, 1],
+    [eighth - 1, 6, 'free', FREE_MS - 1, 1],
+    [eighth, 7, 'whatItSoundsLike', 0, WHAT_IT_SOUNDS_LIKE_MS],
+    [PLAYLIST_MS - 1, 7, 'whatItSoundsLike', WHAT_IT_SOUNDS_LIKE_MS - 1, 1],
     [PLAYLIST_MS, 0, 'rockin', 0, ROCKIN_MS],
     [PLAYLIST_MS * 2 + third + 62000, 2, 'takedown', 62000, TAKEDOWN_MS - 62000],
   ]) {
@@ -186,6 +191,19 @@ test('Free waits for the piano, follows the 140 BPM chorus and bows during the o
   ]) {
     updateDanceClock(clock, 1000 + seventh + offset, 1000)
     assert.ok(Math.abs(clock.beat - beat) < .01)
+    assert.ok(Math.abs(clock.pulse - pulse) < .01)
+  }
+  assert.ok(clock.bow > .99)
+})
+
+test('What It Sounds Like follows the changing tempo and bows after the last hit', () => {
+  const eighth = PARTY_TRACKS[7].start, clock = createDanceClock()
+  for (const [offset, beat, pulse] of [
+    [5854, 0, 0], [10383, 8, 1], [61575, 98, 1], [86530, 144, 1],
+    [103820, 178, 1], [118040, 206, 1], [134040, 238, 1], [150000, 270, 1], [151472, 270, 0],
+  ]) {
+    updateDanceClock(clock, 1000 + eighth + offset, 1000)
+    assert.ok(Math.abs(clock.beat - beat) < .02)
     assert.ok(Math.abs(clock.pulse - pulse) < .01)
   }
   assert.ok(clock.bow > .99)
