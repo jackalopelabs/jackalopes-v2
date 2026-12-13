@@ -12,7 +12,7 @@ const compiled = await build({
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
 const { ROCKIN_MS, SNOW_MS, TAKEDOWN_MS, HOW_ITS_DONE_MS, GOLDEN_MS, YOUR_IDOL_MS, FREE_MS,
-  WHAT_IT_SOUNDS_LIKE_MS, PLAYLIST_MS, PARTY_TRACKS,
+  WHAT_IT_SOUNDS_LIKE_MS, SODA_POP_MS, PLAYLIST_MS, PARTY_TRACKS,
   partyPosition, songBeat, createDanceClock, updateDanceClock, giftsBusy, ENTRANCE, danceToy,
   DANCE_SLOTS, FLOOR_X, FLOOR_Z, PRESENTS, soloAmount } =
   await import('data:text/javascript;base64,' + Buffer.from(compiled.outputFiles[0].contents).toString('base64'))
@@ -59,13 +59,15 @@ test('the songs play in order and wrap at the exact decoded boundaries', () => {
   const sixth = fifth + GOLDEN_MS
   const seventh = sixth + YOUR_IDOL_MS
   const eighth = seventh + FREE_MS
+  const ninth = eighth + WHAT_IT_SOUNDS_LIKE_MS
   assert.equal(TAKEDOWN_MS, 181092)
   assert.equal(HOW_ITS_DONE_MS, 183832)
   assert.equal(GOLDEN_MS, 198832)
   assert.equal(YOUR_IDOL_MS, 119838)
   assert.equal(FREE_MS, 191983)
   assert.equal(WHAT_IT_SOUNDS_LIKE_MS, 152944)
-  assert.equal(PLAYLIST_MS, eighth + WHAT_IT_SOUNDS_LIKE_MS)
+  assert.equal(SODA_POP_MS, 170109)
+  assert.equal(PLAYLIST_MS, ninth + SODA_POP_MS)
   for (const [elapsed, index, id, offset, remaining] of [
     [0, 0, 'rockin', 0, ROCKIN_MS],
     [ROCKIN_MS, 1, 'snow', 0, SNOW_MS],
@@ -81,7 +83,9 @@ test('the songs play in order and wrap at the exact decoded boundaries', () => {
     [seventh, 6, 'free', 0, FREE_MS],
     [eighth - 1, 6, 'free', FREE_MS - 1, 1],
     [eighth, 7, 'whatItSoundsLike', 0, WHAT_IT_SOUNDS_LIKE_MS],
-    [PLAYLIST_MS - 1, 7, 'whatItSoundsLike', WHAT_IT_SOUNDS_LIKE_MS - 1, 1],
+    [ninth - 1, 7, 'whatItSoundsLike', WHAT_IT_SOUNDS_LIKE_MS - 1, 1],
+    [ninth, 8, 'sodaPop', 0, SODA_POP_MS],
+    [PLAYLIST_MS - 1, 8, 'sodaPop', SODA_POP_MS - 1, 1],
     [PLAYLIST_MS, 0, 'rockin', 0, ROCKIN_MS],
     [PLAYLIST_MS * 2 + third + 62000, 2, 'takedown', 62000, TAKEDOWN_MS - 62000],
   ]) {
@@ -204,6 +208,19 @@ test('What It Sounds Like follows the changing tempo and bows after the last hit
   ]) {
     updateDanceClock(clock, 1000 + eighth + offset, 1000)
     assert.ok(Math.abs(clock.beat - beat) < .02)
+    assert.ok(Math.abs(clock.pulse - pulse) < .01)
+  }
+  assert.ok(clock.bow > .99)
+})
+
+test('Soda Pop keeps the dancers in time through the dialogue and bows during the end card', () => {
+  const ninth = PARTY_TRACKS[8].start, clock = createDanceClock()
+  for (const [offset, beat, pulse] of [
+    [2209, 0, 0], [2210, 0, 1], [9810, 16, 1], [70765, 144, 1],
+    [98860, 203, 1], [153620, 318, 1], [161715, 335, 1], [165912, 335, 0],
+  ]) {
+    updateDanceClock(clock, 1000 + ninth + offset, 1000)
+    assert.ok(Math.abs(clock.beat - beat) < .01)
     assert.ok(Math.abs(clock.pulse - pulse) < .01)
   }
   assert.ok(clock.bow > .99)

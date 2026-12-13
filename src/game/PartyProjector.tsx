@@ -15,6 +15,8 @@ import free from '../assets/video/free.mp4'
 import freePoster from '../assets/video/free-poster.jpg'
 import whatItSoundsLike from '../assets/video/what-it-sounds-like.mp4'
 import whatItSoundsLikePoster from '../assets/video/what-it-sounds-like-poster.jpg'
+import sodaPop from '../assets/video/soda-pop.mp4'
+import sodaPopPoster from '../assets/video/soda-pop-poster.jpg'
 
 const movies = {
   takedown: { movieUrl: takedown, posterUrl: takedownPoster },
@@ -22,6 +24,7 @@ const movies = {
   yourIdol: { movieUrl: yourIdol, posterUrl: yourIdolPoster },
   free: { movieUrl: free, posterUrl: freePoster },
   whatItSoundsLike: { movieUrl: whatItSoundsLike, posterUrl: whatItSoundsLikePoster },
+  sodaPop: { movieUrl: sodaPop, posterUrl: sodaPopPoster },
 }
 
 const screenZ = -181.3

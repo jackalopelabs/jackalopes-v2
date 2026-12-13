@@ -19,13 +19,15 @@ export const GOLDEN_MS = 198832
 export const YOUR_IDOL_MS = 119838
 export const FREE_MS = 191983
 export const WHAT_IT_SOUNDS_LIKE_MS = 152944
+export const SODA_POP_MS = 170109
 const TAKEDOWN_START = ROCKIN_MS + SNOW_MS
 const HOW_ITS_DONE_START = TAKEDOWN_START + TAKEDOWN_MS
 const GOLDEN_START = HOW_ITS_DONE_START + HOW_ITS_DONE_MS
 const YOUR_IDOL_START = GOLDEN_START + GOLDEN_MS
 const FREE_START = YOUR_IDOL_START + YOUR_IDOL_MS
 const WHAT_IT_SOUNDS_LIKE_START = FREE_START + FREE_MS
-export const PLAYLIST_MS = WHAT_IT_SOUNDS_LIKE_START + WHAT_IT_SOUNDS_LIKE_MS
+const SODA_POP_START = WHAT_IT_SOUNDS_LIKE_START + WHAT_IT_SOUNDS_LIKE_MS
+export const PLAYLIST_MS = SODA_POP_START + SODA_POP_MS
 
 // [recording ms, beat] — Golden's piano bridge slows between two 123 BPM sections.
 const GOLDEN_CUES = [
@@ -46,6 +48,9 @@ const WHAT_IT_SOUNDS_LIKE_CUES = [
   [72685, 118], [77130, 126], [81480, 134], [86530, 144], [90605, 152],
   [96195, 163], [111970, 194], [116035, 202], [118040, 206], [149540, 269], [150000, 270],
 ] as const
+
+// Soda Pop keeps its 126 BPM pulse under the dialogue, then stops before the end card.
+const SODA_POP_CUES = [[2210, 0], [9810, 16], [161715, 335]] as const
 
 function cueBeat(ms: number, cues: readonly (readonly [number, number])[]) {
   if (ms <= cues[0][0]) return 0
@@ -97,8 +102,10 @@ export const PARTY_TRACKS = [
   { id: 'free', title: 'Free', artist: 'Rumi & Jinu',
     start: FREE_START, end: WHAT_IT_SOUNDS_LIKE_START, first: FREE_CUES[0][0], last: FREE_CUES[FREE_CUES.length - 1][0] },
   { id: 'whatItSoundsLike', title: 'What It Sounds Like', artist: 'HUNTR/X',
-    start: WHAT_IT_SOUNDS_LIKE_START, end: PLAYLIST_MS,
+    start: WHAT_IT_SOUNDS_LIKE_START, end: SODA_POP_START,
     first: WHAT_IT_SOUNDS_LIKE_CUES[0][0], last: WHAT_IT_SOUNDS_LIKE_CUES[WHAT_IT_SOUNDS_LIKE_CUES.length - 1][0] },
+  { id: 'sodaPop', title: 'Soda Pop', artist: 'Saja Boys',
+    start: SODA_POP_START, end: PLAYLIST_MS, first: SODA_POP_CUES[0][0], last: SODA_POP_CUES[SODA_POP_CUES.length - 1][0] },
 ] as const
 export type PartyTrack = typeof PARTY_TRACKS[number]['id']
 
@@ -119,6 +126,7 @@ function trackBeat(id: PartyTrack, ms: number) {
   if (id === 'yourIdol') return cueBeat(ms, YOUR_IDOL_CUES)
   if (id === 'free') return cueBeat(ms, FREE_CUES)
   if (id === 'whatItSoundsLike') return cueBeat(ms, WHAT_IT_SOUNDS_LIKE_CUES)
+  if (id === 'sodaPop') return cueBeat(ms, SODA_POP_CUES)
   if (id === 'howItsDone') {
     const before = Math.max(0, Math.min(ms, HOW_ITS_DONE_BREAK) - HOW_ITS_DONE_FIRST)
     const after = Math.max(0, Math.min(ms, HOW_ITS_DONE_LAST) - HOW_ITS_DONE_RESUME)
