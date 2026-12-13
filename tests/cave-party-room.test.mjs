@@ -232,7 +232,7 @@ test('Crank pauses the selected song and it resumes in place', t => {
   now += 5000
   peer.set(true)
   const pos = partyPosition(now - peer.state.startedAt)
-  assert.equal(pos.track.id, 'yourIdol')
+  assert.equal(pos.track.id, PARTY_TRACKS.at(-1).id)
   assert.equal(pos.offset, 12000)
 })
 

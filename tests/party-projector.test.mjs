@@ -50,7 +50,7 @@ test('How It’s Done replaces Takedown at the boundary, follows dialogue and cl
   assert.equal(cue(PARTY_TRACKS[2].start).track, 'takedown')
 })
 
-test('Your Idol preloads during Golden, plays through the choir and clears on wrap', () => {
+test('Your Idol preloads during Golden, plays through the choir and hands off to Free', () => {
   const clock = createDanceClock(), start = 3000
   const { start: sixth, end } = PARTY_TRACKS[5]
   const cue = (ms, playhead) => {
@@ -58,14 +58,26 @@ test('Your Idol preloads during Golden, plays through the choir and clears on wr
     return projectorCue(clock, true)
   }
   assert.equal(cue(sixth - 1).preload, 'yourIdol')
-  assert.deepEqual(cue(sixth), { track: 'yourIdol', seconds: 0, preload: undefined })
+  assert.deepEqual(cue(sixth), { track: 'yourIdol', seconds: 0, preload: 'free' })
   assert.equal(cue(sixth + 12000).seconds, 12)
   assert.equal(clock.pulse, 0)
   assert.equal(cue(sixth + 14550, (sixth + 14450) / 1000).seconds, 14.45)
   assert.equal(clock.pulse, 1)
   assert.equal(cue(end - 1).track, 'yourIdol')
-  assert.equal(cue(end).track, undefined)
+  assert.deepEqual(cue(end), { track: 'free', seconds: 0, preload: undefined })
   assert.equal(cue(PLAYLIST_MS + sixth + 91783).seconds, 91.783)
+})
+
+test('Free follows the audible playhead, catches up on late entry and clears on wrap', () => {
+  const clock = createDanceClock(), start = 3000, seventh = PARTY_TRACKS[6].start
+  updateDanceClock(clock, start + seventh + 44400, start, (seventh + 44190) / 1000)
+  assert.equal(projectorCue(clock, true).seconds, 44.19)
+  updateDanceClock(clock, start + PLAYLIST_MS + seventh + 139500, start)
+  assert.deepEqual(projectorCue(clock, true), { track: 'free', seconds: 139.5, preload: undefined })
+  updateDanceClock(clock, start + 2 * PLAYLIST_MS - 1, start)
+  assert.equal(projectorCue(clock, true).track, 'free')
+  updateDanceClock(clock, start + 2 * PLAYLIST_MS, start)
+  assert.equal(projectorCue(clock, true).track, undefined)
 })
 
 test('the video seeks on late entry, corrects small drift smoothly and pauses on exit', () => {

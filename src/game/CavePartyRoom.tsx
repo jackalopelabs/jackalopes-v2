@@ -23,6 +23,7 @@ import { PartyMusicControls } from './PartyMusicControls'
 import { PartyDanceFloor } from './PartyDanceFloor'
 import { PartyProjector } from './PartyProjector'
 import { hasVideo } from './party-projector'
+import freeTrack from '../assets/audio/free.mp3'
 import yourIdolTrack from '../assets/audio/your-idol.mp3'
 import goldenTrack from '../assets/audio/golden.mp3'
 import howItsDoneTrack from '../assets/audio/how-its-done.mp3'
@@ -71,7 +72,7 @@ export function CavePartyRoom({ level, santa, grouch, shell, quality, reducedMot
   useEffect(() => {
     const player = createPartyMusic({
       rockin: partyTrack, snow: snowTrack, takedown: takedownTrack, howItsDone: howItsDoneTrack, golden: goldenTrack,
-      yourIdol: yourIdolTrack,
+      yourIdol: yourIdolTrack, free: freeTrack,
     })
     music.current = player
     return () => { player.dispose(); music.current = undefined }

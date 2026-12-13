@@ -11,11 +11,14 @@ import howItsDone from '../assets/video/how-its-done.mp4'
 import howItsDonePoster from '../assets/video/how-its-done-poster.jpg'
 import yourIdol from '../assets/video/your-idol.mp4'
 import yourIdolPoster from '../assets/video/your-idol-poster.jpg'
+import free from '../assets/video/free.mp4'
+import freePoster from '../assets/video/free-poster.jpg'
 
 const movies = {
   takedown: { movieUrl: takedown, posterUrl: takedownPoster },
   howItsDone: { movieUrl: howItsDone, posterUrl: howItsDonePoster },
   yourIdol: { movieUrl: yourIdol, posterUrl: yourIdolPoster },
+  free: { movieUrl: free, posterUrl: freePoster },
 }
 
 const screenZ = -181.3

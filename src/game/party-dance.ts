@@ -17,11 +17,13 @@ export const TAKEDOWN_MS = 181092
 export const HOW_ITS_DONE_MS = 183832
 export const GOLDEN_MS = 198832
 export const YOUR_IDOL_MS = 119838
+export const FREE_MS = 191983
 const TAKEDOWN_START = ROCKIN_MS + SNOW_MS
 const HOW_ITS_DONE_START = TAKEDOWN_START + TAKEDOWN_MS
 const GOLDEN_START = HOW_ITS_DONE_START + HOW_ITS_DONE_MS
 const YOUR_IDOL_START = GOLDEN_START + GOLDEN_MS
-export const PLAYLIST_MS = YOUR_IDOL_START + YOUR_IDOL_MS
+const FREE_START = YOUR_IDOL_START + YOUR_IDOL_MS
+export const PLAYLIST_MS = FREE_START + FREE_MS
 
 // [recording ms, beat] — Golden's piano bridge slows between two 123 BPM sections.
 const GOLDEN_CUES = [
@@ -32,6 +34,9 @@ const GOLDEN_CUES = [
 
 // Your Idol holds through the choir intro, then runs at 90 BPM until a slightly early final hit.
 const YOUR_IDOL_CUES = [[14450, 0], [110450, 144], [111015, 145]] as const
+
+// Free's piano and drums follow 140 BPM with a shorter lead-in to the first chorus.
+const FREE_CUES = [[10450, 0], [37879, 64], [44190, 80], [181333, 400]] as const
 
 function cueBeat(ms: number, cues: readonly (readonly [number, number])[]) {
   if (ms <= cues[0][0]) return 0
@@ -79,7 +84,9 @@ export const PARTY_TRACKS = [
   { id: 'golden', title: 'Golden', artist: 'HUNTR/X',
     start: GOLDEN_START, end: YOUR_IDOL_START, first: GOLDEN_CUES[0][0], last: GOLDEN_CUES[GOLDEN_CUES.length - 1][0] },
   { id: 'yourIdol', title: 'Your Idol', artist: 'Saja Boys',
-    start: YOUR_IDOL_START, end: PLAYLIST_MS, first: YOUR_IDOL_CUES[0][0], last: YOUR_IDOL_CUES[YOUR_IDOL_CUES.length - 1][0] },
+    start: YOUR_IDOL_START, end: FREE_START, first: YOUR_IDOL_CUES[0][0], last: YOUR_IDOL_CUES[YOUR_IDOL_CUES.length - 1][0] },
+  { id: 'free', title: 'Free', artist: 'Rumi & Jinu',
+    start: FREE_START, end: PLAYLIST_MS, first: FREE_CUES[0][0], last: FREE_CUES[FREE_CUES.length - 1][0] },
 ] as const
 export type PartyTrack = typeof PARTY_TRACKS[number]['id']
 
@@ -98,6 +105,7 @@ export function songBeat(ms: number) {
 function trackBeat(id: PartyTrack, ms: number) {
   if (id === 'golden') return cueBeat(ms, GOLDEN_CUES)
   if (id === 'yourIdol') return cueBeat(ms, YOUR_IDOL_CUES)
+  if (id === 'free') return cueBeat(ms, FREE_CUES)
   if (id === 'howItsDone') {
     const before = Math.max(0, Math.min(ms, HOW_ITS_DONE_BREAK) - HOW_ITS_DONE_FIRST)
     const after = Math.max(0, Math.min(ms, HOW_ITS_DONE_LAST) - HOW_ITS_DONE_RESUME)
