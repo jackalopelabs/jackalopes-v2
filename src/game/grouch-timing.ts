@@ -13,7 +13,20 @@ export const LOOT = [
   { gift: 11, at: 42_000 },
 ] as const
 
-export type Raid = { start: number; bedtime?: string; quiet?: boolean; again?: boolean; cut?: boolean; pausedMs?: number; defeat?: { at: number; shark?: number; snared?: boolean } }
+// If he's already escaping, save the parcel for his next descent.
+export const ESCAPE_MS = 42000
+export const AISLE_MS = 23400
+export type Raid = {
+  start: number; baitAt?: number; bedtime?: string; quiet?: boolean; again?: boolean; cut?: boolean; pausedMs?: number
+  defeat?: { at: number; shark?: number; snared?: boolean; trapped?: boolean }
+}
+
+export function trapArrival(raid: Raid) {
+  if (!raid.baitAt || raid.baitAt - raid.start >= ESCAPE_MS) return
+  const turn = Math.max(AISLE_MS, raid.baitAt - raid.start)
+  // Allow extra time to double back along the aisle if he was near the switch.
+  return raid.start + turn + 3200 + Math.min(6300, turn - AISLE_MS)
+}
 
 export function readRaid(raid: Raid | undefined, now: number): Raid | undefined {
   if (!raid || !Number.isSafeInteger(raid.start) || raid.start <= 0 || raid.start > now + 5000) return
@@ -23,12 +36,15 @@ export function readRaid(raid: Raid | undefined, now: number): Raid | undefined 
     if (raid.again === true) result.again = true
     if (raid.quiet === true) result.quiet = true
   }
+  if (raid.baitAt !== undefined && Number.isSafeInteger(raid.baitAt) && raid.baitAt >= raid.start &&
+      raid.baitAt < raid.start + HOME_MS && raid.baitAt <= now + 5000) result.baitAt = raid.baitAt
   if (raid.cut === true) result.cut = true
   if (raid.pausedMs !== undefined && Number.isSafeInteger(raid.pausedMs) && raid.pausedMs >= 0 && raid.pausedMs < now)
     result.pausedMs = raid.pausedMs
   const hit = raid.defeat
   if (hit && Number.isSafeInteger(hit.at) && hit.at >= raid.start && hit.at < raid.start + RESTORE_MS && hit.at <= now + 5000) {
-    if (hit.shark === undefined) result.defeat = hit.snared === true ? { at: hit.at, snared: true } : { at: hit.at }
+    if (hit.trapped === true && hit.at === trapArrival(result)) result.defeat = { at: hit.at, trapped: true }
+    else if (hit.shark === undefined) result.defeat = hit.snared === true ? { at: hit.at, snared: true } : { at: hit.at }
     else if (Number.isInteger(hit.shark) && hit.shark >= 0 && hit.shark < 4 && hit.at - raid.start >= 46_000 && hit.at - raid.start < 60_000)
       result.defeat = { at: hit.at, shark: hit.shark }
   }
@@ -36,7 +52,7 @@ export function readRaid(raid: Raid | undefined, now: number): Raid | undefined 
 }
 
 export function lootCount(raid: Raid | undefined, now: number) {
-  if (!raid || raid.defeat || now - raid.start >= RESTORE_MS) return 0
+  if (!raid || raid.defeat || trapArrival(raid) || now - raid.start >= RESTORE_MS) return 0
   let count = 0
   for (const item of LOOT) if (now - raid.start >= item.at) count++
   return count

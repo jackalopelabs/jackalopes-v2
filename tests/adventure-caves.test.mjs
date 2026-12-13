@@ -204,3 +204,24 @@ test('expanded ceiling remains below saved or deeply sculpted terrain without ch
  }
  assert.equal(readFileSync(savedPath,'utf8'),savedBytes)
 })
+
+test('the trapdoor opens into a dry pocket with an intact rim, ceiling and landing recovery', () => {
+  const level = savedLevel(), cave = createCaveGeometries(level)
+  const floor = mesh(cave.floor), roof = mesh(cave.ceiling)
+  const rim = caveFloorAt(level, 10, -175.9)
+  for (const dx of [-2.1, -1.9, 0, 1.9, 2.1]) for (const dz of [-2.1, -1.9, 0, 1.9, 2.1]) {
+    const x = 15 + dx, z = -175.9 + dz
+    const bottom = Math.max(Math.abs(dx), Math.abs(dz)) < 2 ? rim - 2.5 : rim
+    assert.equal(caveFloorAt(level, x, z), bottom)
+    assert(Math.abs(at([floor], x, z) - bottom) < .0001)
+    assert(Math.abs(at([roof], x, z) - rim - 16) < .0001)
+    const from = { x, y: rim + 1.95, z }
+    assert.equal(missedLandingY(level, from, { x, y: bottom + 1.95, z }), null)
+    assert(Math.abs(missedLandingY(level, from, { x, y: bottom, z }) - bottom - 1.95) < .0001)
+    assert.equal(caveWaterSurfaceAt(level, x, bottom + 1.95, z), null)
+    assert(containsCave(level, x, bottom + 1.95, z))
+  }
+  floor.material.dispose()
+  roof.material.dispose()
+  dispose(cave)
+})

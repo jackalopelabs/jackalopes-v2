@@ -1,3 +1,4 @@
+import { HATCH } from './bait-trap'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
@@ -56,7 +57,7 @@ export function MountainGrouch({ grouch }: { grouch: Grouch }) {
     const reduced = atmosphere?.reducedMotion
     const gulp = hit?.shark !== undefined
     const snared = hit?.snared
-    const burstAge = snared ? age - POP_MS : age
+    const burstAge = snared ? age - POP_MS : hit?.trapped ? age - 1450 : age
     const u = THREE.MathUtils.clamp(burstAge / (snared ? 240 : gulp ? 510 : 740), 0, 1)
     const time = now / 1000
     const nearby = camera.position.z < -105 && (camera.position.y < -5 || camera.position.distanceTo(home) < 16)
@@ -75,9 +76,9 @@ export function MountainGrouch({ grouch }: { grouch: Grouch }) {
     root.current.rotation.y += Math.atan2(Math.sin(targetYaw - yaw), Math.cos(targetYaw - yaw)) *
       (p.riding ? 1 : 1 - Math.exp(-delta * 14))
     const step = p.idle || reduced ? 0 : Math.sin(time * (p.swimming ? 7 : 14))
-    const reach = raid?.quiet ? 0 : Math.max(0, 1 - Math.abs(ms - CUT_MS) / 580)
+    const reach = raid?.quiet || raid?.baitAt ? 0 : Math.max(0, 1 - Math.abs(ms - CUT_MS) / 580)
     let grab = 0
-    for (const item of LOOT) grab = Math.max(grab, 1 - Math.abs(ms - item.at) / 750)
+    if (!raid?.baitAt) for (const item of LOOT) grab = Math.max(grab, 1 - Math.abs(ms - item.at) / 750)
     const ridingDown = p.riding && ms < CLIMB_MS
     const hop = hit && !reduced ? Math.sin(u * Math.PI) : 0
     const body = puppet.current
@@ -94,6 +95,17 @@ export function MountainGrouch({ grouch }: { grouch: Grouch }) {
       legs.current[i].rotation.x = ridingDown ? -1.4 : step * side * .86
       arms.current[i].rotation.set(-.3 - side * step * .83 - grab * .95 - reach * 1.98, 0,
         side * (ridingDown ? 2.2 : p.swimming ? 1.24 : .32))
+    }
+    if (hit?.trapped) {
+      const drop = THREE.MathUtils.clamp((age - 400) / 620, 0, 1)
+      const flail = reduced ? 0 : Math.sin(age * .029)
+      const bounce = reduced ? 0 : Math.sin(Math.PI * THREE.MathUtils.clamp((age - 1020) / 430, 0, 1))
+      body.position.y = -HATCH.depth * drop * drop + .6 * bounce + 2.5 * hop
+      body.rotation.set(.48 * (1 - drop), 0, .18 * flail)
+      for (let i = 0; i < 2; i++) {
+        legs.current[i].rotation.x = (i ? 1 : -1) * flail
+        arms.current[i].rotation.z = (i ? 1 : -1) * (2.25 + .55 * flail)
+      }
     }
     if (snared) {
       const lift = THREE.MathUtils.smoothstep(age, 0, 620)

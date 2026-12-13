@@ -1,3 +1,5 @@
+import { HATCH, overHatch } from './bait-trap'
+import { caveFloorAt } from './adventure-caves'
 import { lifeguardMotion } from './cave-lifeguard'
 import { SWIM_SPEED, SWIM_SPRINT_SPEED } from './terrain/swim-speeds'
 import { UnderwaterBubbles } from './UnderwaterBubbles'
@@ -7,7 +9,7 @@ import Rapier from '@dimforge/rapier3d-compat'
 import { Html, PerspectiveCamera, useKeyboardControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { CapsuleCollider, RigidBody, RigidBodyProps, useBeforePhysicsStep, useRapier } from '@react-three/rapier'
-import { CHARACTER_CAPSULE, CHARACTER_SKIN, JACKALOPE_CAPSULE_Y, syncJackalopeCollider } from './character-physics'
+import { CHARACTER_CAPSULE, CHARACTER_SKIN, JACKALOPE_CAPSULE_Y, JACKALOPE_FEET, syncJackalopeCollider } from './character-physics'
 import { missedLandingY } from './adventure-landing'
 import { useEffect, useRef, useState, useMemo, forwardRef, useImperativeHandle, useCallback } from 'react'
 import { useSwimming, swimVerticalVelocity } from './terrain/use-swimming'
@@ -202,6 +204,7 @@ export const Jackalope = forwardRef<EntityType, JackalopeProps>(({
     const caughtLanding = useRef(false)
     const slideRide = useRef<{ layout: WaterslideLayout; progress: number; elapsed: number; origin: THREE.Vector3 } | null>(null)
     const slideInteractHeld = useRef(false)
+    const springExit = useRef(false)
     useEffect(() => () => { slideRide.current = null; waterslideState.active = false; lifeguardMotion.enabled = false }, [adventureMode])
     
     // Track last server sync
@@ -705,6 +708,23 @@ export const Jackalope = forwardRef<EntityType, JackalopeProps>(({
             velocity.current.y = 0 // Stop falling if on ground
         }
         
+        }
+
+        // The spring mat lifts the bunny clear of the lip before steering toward
+        // the gift stand. Keep the usual Rapier sweeps and multiplayer movement.
+        const here = position.current
+        if (valley && overHatch(here.x, here.z)) {
+            const bottom = caveFloorAt(valley, here.x, here.z)!
+            if ((boardPressed || isJumping) && here.y < bottom + 2.5 && (groundCheck || velocity.current.y <= 0)) {
+                springExit.current = true
+                velocity.current.y = 10
+            }
+            if (springExit.current && here.y > bottom + HATCH.depth + JACKALOPE_FEET + CHARACTER_SKIN) {
+                velocity.current.x = -6
+                velocity.current.z = 0
+            }
+        } else {
+            springExit.current = false
         }
 
         // Create a target position including the desired movement

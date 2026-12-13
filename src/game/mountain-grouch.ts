@@ -1,10 +1,11 @@
+import { HATCH } from './bait-trap'
 import { caveFloorAt, caveLayout } from './adventure-caves'
 import { createSpiralWaterslide } from './cave-rabbit-hole'
 import { terrainHeightAt } from './terrain/water-physics'
 import { PARTY_SWITCH } from './cave-party-room'
 import { SNARE_RADIUS, SWITCH_STOP, POP_MS, type Snare } from './ribbon-snare'
 import { PRESENTS } from './christmas-presents'
-import { DEPART_MS, CLIMB_MS, CUT_MS, HOME_MS, LOOT, RESTORE_MS, lootCount, type Raid } from './grouch-timing'
+import { AISLE_MS, trapArrival, DEPART_MS, CLIMB_MS, CUT_MS, HOME_MS, LOOT, RESTORE_MS, lootCount, type Raid } from './grouch-timing'
 import type { TerrainLevelDocument } from './terrain/level-document'
 import type { createCavePartyPeer } from './cave-party-state'
 import type { SharkSwimmer } from './water-sharks'
@@ -44,7 +45,29 @@ export function createGrouch(level: TerrainLevelDocument) {
   const water = caveLayout(level).waterLevel
   const landing = caveFloorAt(level, trip[0][1], trip[0][2])!
   let peer: ReturnType<typeof createCavePartyPeer> | undefined
-  function route(ms: number) {
+  function route(ms: number, raid = peer?.state.raid) {
+    const arrival = raid && trapArrival(raid)
+    if (raid && raid.baitAt && arrival) {
+      const turn = Math.max(AISLE_MS, raid.baitAt - raid.start)
+      if (ms >= turn) {
+        // Retrace the walk to the clear aisle, then head across to the gift.
+        // Use the original interpolated position, even for a last-second lure.
+        const origin = normalRoute(turn, raid.quiet)
+        const aisleX = Math.max(-18, origin.x)
+        const dx = aisleX - origin.x, dz = HATCH.z - origin.z
+        const first = Math.hypot(dx, dz)
+        const progress = Math.min(1, (ms - turn) / (arrival - raid.start - turn))
+        const distance = progress * (first + HATCH.x - aisleX)
+        const returning = distance < first
+        return { x: returning ? origin.x + dx * distance / first : aisleX + distance - first,
+          z: returning ? origin.z + dz * distance / first : HATCH.z,
+          y: landing, yaw: returning ? Math.atan2(dx, dz) : Math.PI / 2,
+          idle: progress === 1, swimming: false, riding: false }
+      }
+    }
+    return normalRoute(ms, raid?.quiet)
+  }
+  function normalRoute(ms: number, quiet = false) {
     const up = ms >= CLIMB_MS - 1000
     const t = ms / 1000
     if (ms < 4000 || ms >= HOME_MS - 1000) {
@@ -64,7 +87,7 @@ export function createGrouch(level: TerrainLevelDocument) {
       return { x: p.x + dx * jump, z: p.z + dz * jump, yaw, idle: false, swimming: false, riding: true,
         y: p.y + (landing - p.y) * jump + 7.6 * jump * (1 - jump) }
     }
-    const path = peer?.state.raid?.quiet ? quietTrip : trip
+    const path = quiet ? quietTrip : trip
     const i = path.findIndex(([time]) => time > t)
     const [a, x0, z0] = path[i - 1], [b, x1, z1] = path[i]
     const f = (t - a) / (b - a)
@@ -84,7 +107,7 @@ export function createGrouch(level: TerrainLevelDocument) {
     const from = Math.max(DEPART_MS, snare.at - raid.start)
     for (const [start, end] of [[DEPART_MS, 3999], [21000, 62999], [81000, HOME_MS]]) {
       for (let ms = Math.max(from, start); ms <= end; ms += 40) {
-        const p = route(ms)
+        const p = route(ms, raid)
         if (!p.swimming && !p.riding && Math.abs(p.y - snare.y) < .8 &&
             Math.hypot(p.x - snare.x, p.z - snare.z) <= SNARE_RADIUS) {
           cached.at = raid.start + ms
@@ -115,6 +138,7 @@ export function createGrouch(level: TerrainLevelDocument) {
       if (!raid) return ''
       const age = now - raid.start
       if (age >= RESTORE_MS) return ''
+      if (raid.defeat?.trapped) return now - raid.defeat.at < 4300 ? '🎁 GOTCHA! Crank fell for it!' : ''
       if (raid.defeat?.snared) {
         const elapsed = now - raid.defeat.at
         if (elapsed < POP_MS) return '🎀 Gotcha! Crank is upside down!'
@@ -122,6 +146,10 @@ export function createGrouch(level: TerrainLevelDocument) {
       }
       if (raid.defeat) return now - raid.defeat.at > 3800 ? '' : raid.defeat.shark === undefined
         ? '💥 You stopped Crank! Presents safe!' : '🦈 GULP! The sharks saved Christmas!'
+      if (raid.baitAt) {
+        if (!trapArrival(raid)) return '🎁 Bait ready for his next slide ride!'
+        return age < 21000 ? '🎁 Crank spotted the bait! Here he comes!' : '🦝 He’s running for the trapdoor!'
+      }
       if (raid.bedtime && age < 20000) return '🤫 Lights out! Crank is coming down the spiral slide!'
       if (raid.bedtime && age < 23500) return '🦝 There he is! By the hot tub!'
       if (raid.again && age >= 60000 && age < HOME_MS) return '🦝 Crank is climbing up for another ride!'

@@ -1,3 +1,4 @@
+import { BaitTrap } from './BaitTrap'
 import type { Grouch } from './mountain-grouch'
 import type { Santa } from './sneaky-santa'
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
@@ -127,6 +128,7 @@ export function CavePartyRoom({ level, santa, grouch, shell, quality, reducedMot
   if (floor === null) return null
   return <group name="cave-party-room" userData={{ holographicSkip: true, excludeHolographicVision: true }}>
     <PartyVisuals {...{ level, shell, quality, on, peer }} reducedMotion={overrideMotion ?? osReduced} />
+    {grouch && <BaitTrap level={level} peer={peer} />}
     {grouch && <RibbonSnare level={level} peer={peer} />}
     <HotTubPartySteam level={level} quality={quality} />
     <group name="cave-party-wall-switch" position={[PARTY_SWITCH.x, floor, PARTY_SWITCH.z]} rotation={[0, PARTY_SWITCH.yaw, 0]}>

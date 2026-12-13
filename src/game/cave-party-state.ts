@@ -1,7 +1,7 @@
 import { DEFAULT_MIX, readDesk, type Desk, type Mix } from './party-dmx'
 import { PARTY_TRACKS, PLAYLIST_MS, partyPosition } from './party-dance'
 import type { createBedtime } from './bedside-lamps'
-import { DEPART_MS, HOME_MS, CUT_MS, NEXT_VISIT_MS, RESTORE_MS, readRaid, type Raid } from './grouch-timing'
+import { DEPART_MS, HOME_MS, CUT_MS, NEXT_VISIT_MS, RESTORE_MS, trapArrival, readRaid, type Raid } from './grouch-timing'
 import { santaStartForSwitch } from './santa-timing'
 import { readSnare, type Snare } from './ribbon-snare'
 import type { PartyPoint } from './cave-party-room'
@@ -28,8 +28,11 @@ export function applyCavePartyState(current: CavePartyState, candidate: unknown)
     result.santaStart = next.santaStart
   const raid = readRaid(next.raid, Date.now())
   if (raid) {
-    // A concurrent light-switch press cannot undo a hit on the same trip.
-    if (current.raid?.start === raid.start && current.raid.defeat && !raid.defeat) raid.defeat = current.raid.defeat
+    // Track skips and switch presses can race the lure or its outcome.
+    if (current.raid?.start === raid.start) {
+      if (current.raid.defeat && !raid.defeat) raid.defeat = current.raid.defeat
+      if (current.raid.baitAt && !raid.baitAt) raid.baitAt = current.raid.baitAt
+    }
     result.raid = raid
   }
   return result
@@ -61,8 +64,12 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
     } else if (channel === 'cave_party' && state.raid && !state.raid.defeat) {
       // A losing simultaneous update can still contain the outcome.
       const other = readRaid((candidate as CavePartyState | null)?.raid, Date.now())
-      if (other?.start === state.raid.start && other.defeat)
-        state = { ...state, raid: { ...state.raid, defeat: other.defeat } }
+      if (other?.start === state.raid.start && (other.defeat || (other.baitAt && !state.raid.baitAt))) {
+        const raid = { ...state.raid }
+        if (other.baitAt) raid.baitAt ??= other.baitAt
+        if (other.defeat) raid.defeat = other.defeat
+        state = { ...state, raid }
+      }
     }
   }
   function publish(update: Partial<CavePartyState>) {
@@ -74,6 +81,15 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
     get state() { return state },
     get desk() { return desk },
     get snare() { return snare?.spent ? undefined : snare },
+    baitTrap() {
+      if (channel !== 'cave_party') return
+      const now = Date.now(), raid = state.raid
+      if (raid?.baitAt && !raid.defeat) return
+      // Keep the current descent, or call him from home with no idle wait.
+      const trip = raid && !raid.defeat && now - raid.start < HOME_MS
+        ? raid : { start: now - DEPART_MS, pausedMs: raid?.pausedMs }
+      publish({ raid: { ...trip, baitAt: Math.max(now, trip.start) } })
+    },
     placeSnare(point: PartyPoint) {
       if (channel !== 'cave_party') return
       const now = Date.now()
@@ -112,9 +128,12 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
       const raid = state.raid
       const age = raid ? now - raid.start : 0
       const press = bedtime?.consume()
+      const baited = raid?.baitAt && !raid.defeat
+      if (baited && age >= HOME_MS && !trapArrival(raid))
+        return publish({ raid: { start: now - DEPART_MS, baitAt: now, pausedMs: raid.pausedMs } })
       const visit = press && press !== raid?.bedtime ? press :
         raid?.again && !raid.defeat && age >= HOME_MS ? raid.bedtime : undefined
-      if (visit) {
+      if (visit && !baited) {
         // Never rewind a moving character. If he's leaving with the gifts,
         // finish the climb and launch again as soon as he reaches his den.
         if (raid && !raid.defeat && age >= 21000 && age < HOME_MS) {
@@ -128,13 +147,19 @@ export function createCaveSwitchPeer(channel: SwitchChannel, actor: string, send
       }
       if (!raid) return
       if (state.on && age >= NEXT_VISIT_MS) return publish({ raid: { start: now } })
+      const arrival = trapArrival(raid)
       if (snare && !snare.spent && !raid.defeat && age < RESTORE_MS && catchTime) {
         const at = catchTime(snare, raid)
         // Resolve in route order, even if a slow frame crosses the switch deadline.
-        if (at !== undefined && at <= now && (raid.cut || at <= raid.start + CUT_MS || age >= CUT_MS + 1600)) {
+        if (at !== undefined && at <= now && (arrival ? at < arrival :
+          raid.cut || at <= raid.start + CUT_MS || age >= CUT_MS + 1600)) {
           snare = { ...snare, spent: true }
           return publish({ raid: { ...raid, defeat: { at, snared: true } } })
         }
+      }
+      if (arrival && !raid.defeat) {
+        if (now >= arrival) publish({ raid: { ...raid, defeat: { at: arrival, trapped: true } } })
+        return
       }
       if (raid.cut || raid.defeat || age < CUT_MS || age >= CUT_MS + 1600) return
       // Only the thief pauses the playlist. Manual switches retain their normal restart.

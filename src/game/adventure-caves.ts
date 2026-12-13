@@ -1,3 +1,4 @@
+import { HATCH, overHatch } from './bait-trap'
 import * as THREE from 'three'
 import { TERRAIN_SEGMENTS, TERRAIN_SIZE, type TerrainLevelDocument } from './terrain/level-document'
 import { MIN_SWIM_DEPTH, terrainHeightAt } from './terrain/water-physics'
@@ -114,14 +115,19 @@ export function caveHeadroom(z: number): number {
   return THREE.MathUtils.lerp(CAVE_ROOM_HEIGHT, 16, THREE.MathUtils.clamp((-75 - z) / 35, 0, 1))
 }
 
-export function caveFloorAt(level: TerrainLevelDocument, x: number, z: number): number | null {
+function caveRimAt(level: TerrainLevelDocument, x: number, z: number): number | null {
   if (!isWithinCaveFootprint(x, z)) return null
   const { floorY } = caveLayout(level)
   return z >= CAVE_RAMP_END_Z ? rampHeight(level, floorY, x, z) : floorY + caveFloorOffset(z)
 }
 
+export function caveFloorAt(level: TerrainLevelDocument, x: number, z: number): number | null {
+  const rim = caveRimAt(level, x, z)
+  return rim !== null && overHatch(x, z) ? rim - HATCH.depth : rim
+}
+
 export function caveCeilingAt(level: TerrainLevelDocument, x: number, z: number): number | null {
-  const floor = caveFloorAt(level, x, z)
+  const floor = caveRimAt(level, x, z)
   if (floor === null) return null
   if (z > CAVE_MOUTH.backZ) return groundAt(level, x, z) + 2
   if (z >= CAVE_RAMP_END_Z) return Math.min(groundAt(level, x, z) - 0.1, floor + CAVE_ROOM_HEIGHT)
@@ -186,10 +192,24 @@ function clip(poly: Point[], axis: 0 | 1, boundary: number, keepGreater: boolean
   return output
 }
 
+// Keep the outside of each edge in turn, leaving just the opening to discard.
+function subtractHatch(poly: Point[]) {
+  const { x, z, half } = HATCH
+  const edges = [[0, x - half, true], [0, x + half, false], [1, z - half, true], [1, z + half, false]] as const
+  if (edges.some(([axis, bound, greater]) => poly.every(p => greater ? p[axis] <= bound : p[axis] >= bound))) return [poly]
+  const pieces: Point[][] = []
+  for (const [axis, bound, greater] of edges) {
+    pieces.push(clip(poly, axis, bound, !greater))
+    poly = clip(poly, axis, bound, greater)
+  }
+  return pieces
+}
+
 /** Caller owns and disposes every returned geometry. Positions are world-space. */
 export function createCaveGeometries(level: TerrainLevelDocument) {
   const { entranceY, floorY, waterLevel } = caveLayout(level)
   const surface: number[] = [], floor: number[] = [], walls: number[] = [], ceiling: number[] = [], ramp: number[] = [], water: number[] = []
+  const surround: number[] = []
   const s = CAVE_PATCH_HALF
   // Clip each of the original eight triangles separately. This preserves the
   // terrain's actual piecewise-linear height, diagonals, and edge midpoints,
@@ -223,10 +243,15 @@ export function createCaveGeometries(level: TerrainLevelDocument) {
     for (let band = 0; band < CAVE_DEPTH_BREAKS.length - 1; band++) {
       let poly = clip(original, 1, CAVE_DEPTH_BREAKS[band], true)
       poly = clip(poly, 1, CAVE_DEPTH_BREAKS[band + 1], false)
-      for (let i = 1; i < poly.length - 1; i++) {
-        const pts = [poly[0], poly[i], poly[i + 1]]
-        const f = pts.map(([x, z]): Vertex => [x, bodyFloor(z), z])
-        triangle(floor, f[0], f[1], f[2], 1)
+      // Append the cut faces as a group so other slopes keep their contact
+      // order in Rapier when it resolves simultaneous hits on triangle seams.
+      const pieces = subtractHatch(poly)
+      const out = pieces.length > 1 ? surround : floor
+      for (const piece of pieces) {
+        for (let i = 1; i < piece.length - 1; i++) {
+          const f = [piece[0], piece[i], piece[i + 1]].map(([x, z]): Vertex => [x, bodyFloor(z), z])
+          triangle(out, f[0], f[1], f[2], 1)
+        }
       }
       // The stone escape staircase passes through a real opening in the cave roof.
       for (const piece of subtractRabbitHole(poly, p => p)) {
@@ -251,6 +276,17 @@ export function createCaveGeometries(level: TerrainLevelDocument) {
       for (let i = 1; i < wet.length - 1; i++) triangle(water, wet[0], wet[i], wet[i + 1], 1)
     }
   }
+  floor.push(...surround)
+  // Permanent bottom and four sides. Only the flush lid changes during play.
+  const rim = bodyFloor(HATCH.z)
+  const bottom = [[-1,-1], [1,-1], [1,1], [-1,1]].map(([dx, dz]): Vertex =>
+    [HATCH.x + dx * HATCH.half, rim - HATCH.depth, HATCH.z + dz * HATCH.half])
+  triangle(floor, bottom[0], bottom[1], bottom[2], 1)
+  triangle(floor, bottom[0], bottom[2], bottom[3], 1)
+  bottom.forEach((a, i) => {
+    const b = bottom[(i + 1) % 4]
+    wall(walls, a, b, [a[0], rim, a[2]], [b[0], rim, b[2]])
+  })
   const clockwise = THREE.ShapeUtils.isClockWise(contour)
   // Deliberately omit the closing edge: it is the open ramp-to-hub connection.
   for (let i = 0; i < CAVE_BODY_OUTLINE.length - 1; i++) {

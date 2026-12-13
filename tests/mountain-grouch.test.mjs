@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { build } from 'esbuild'
 const result = await build({ stdin: { contents: `
+  export * from './src/game/bait-trap'
   export * from './src/game/bedside-lamps'
   export * from './src/game/mountain-grouch'
   export * from './src/game/grouch-timing'
@@ -17,7 +18,7 @@ const result = await build({ stdin: { contents: `
   export * from './src/game/terrain/level-document'
   export * from './src/game/christmas-presents'
 `, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', write: false })
-const { snareWreath, snareSpot, createSnareHold, HOLD_MS, SWITCH_STOP, terrainHeightAt, createBedtime, createCaveSwitchPeer, DEPART_MS, createGrouch, createSpiralWaterslide, createCavePartyPeer, createSharkPeer, normalizeTerrainLevel,
+const { HATCH, trapArrival, snareWreath, snareSpot, createSnareHold, HOLD_MS, SWITCH_STOP, terrainHeightAt, createBedtime, createCaveSwitchPeer, DEPART_MS, createGrouch, createSpiralWaterslide, createCavePartyPeer, createSharkPeer, normalizeTerrainLevel,
   registerAdventureDestructible, destroyAdventureObject, getAdventureDestructionState, caveFloorAt, GROUCH_ID,
   PRESENTS, CUT_MS, LOOT, HOME_MS, RESTORE_MS, NEXT_VISIT_MS, lootCount } = await import('data:text/javascript;base64,' +
     Buffer.from(result.outputFiles[0].text).toString('base64'))
@@ -399,4 +400,98 @@ test('all ribbon and bow pieces merge into a visible marker', () => {
   assert(ring.boundingSphere.radius > 1 && ring.boundingSphere.radius < 2)
   assert.equal(ring.attributes.position.count, ring.attributes.color.count)
   ring.dispose()
+})
+
+test('bait calls Crank from home via the slide, catches him once, and can be set again', t => {
+  const { peer, grouch, jump, start } = game(t, false)
+  peer.baitTrap()
+  assert.equal(grouch.raid.start, start - DEPART_MS)
+  assert(grouch.route(14000).riding)
+  jump(14000)
+  peer.set(true)
+  const first = trapArrival(grouch.raid)
+  assert.equal(first, start + 23600)
+  jump(first - start - 1)
+  assert(!grouch.raid.defeat)
+  jump(CUT_MS + 100)
+  assert.deepEqual(grouch.raid.defeat, { at: first, trapped: true })
+  assert.equal(peer.state.startedAt, start + 14000)
+  assert.equal(lootCount(grouch.raid, start + 45000), 0)
+  peer.baitTrap()
+  assert(!grouch.raid.defeat)
+  assert(grouch.route(6000).riding)
+  jump(62000)
+  assert(grouch.raid.defeat.trapped)
+  assert(peer.state.on)
+})
+
+test('last-second bait turns him smoothly away from the switch and agrees across peers and late joins', t => {
+  const { peer, grouch, jump, queue, join, start } = game(t)
+  const b = join('two')
+  b.peer.receive(queue.shift())
+  const turn = CUT_MS - 100
+  jump(turn)
+  const before = grouch.route(turn)
+  peer.baitTrap()
+  const placed = queue.shift()
+  b.peer.skip(1)
+  peer.receive(queue.shift())
+  b.peer.receive(placed)
+  assert.deepEqual(peer.state, b.peer.state)
+  const song = peer.state.startedAt
+  const arrival = trapArrival(grouch.raid) - start
+  assert(arrival > CUT_MS)
+  let p = before
+  for (let ms = turn; ms <= arrival; ms += 25) {
+    jump(ms)
+    const q = grouch.route(ms)
+    assert(Math.hypot(p.x - q.x, p.z - q.z, p.y - q.y) < .2)
+    assert.deepEqual(q, b.grouch.route(ms))
+    assert.equal(peer.state.startedAt, song)
+    assert.equal(lootCount(grouch.raid, Date.now()), 0)
+    p = q
+  }
+  assert(Math.hypot(p.x - HATCH.x, p.z - HATCH.z, p.y - floor) < .01)
+  assert(grouch.raid.defeat.trapped)
+  b.peer.receive(queue.shift())
+  assert.deepEqual(grouch.raid, b.grouch.raid)
+  const late = join('late')
+  late.peer.request()
+  peer.receive(queue.shift())
+  late.peer.receive(queue.shift())
+  late.peer.receive(placed)
+  assert.deepEqual(late.peer.state, peer.state)
+})
+
+test('a ribbon on the detour catches him first, while a ribbon at the music switch remains untouched', t => {
+  const { peer, jump, grouch } = game(t)
+  peer.baitTrap()
+  peer.placeSnare({ x: 10, y: floor, z: HATCH.z })
+  jump(33000)
+  assert(grouch.raid.defeat.snared)
+  assert(!peer.snare)
+  peer.baitTrap()
+  peer.placeSnare(switchSpot)
+  jump(60000)
+  assert(grouch.raid.defeat.trapped)
+  assert(peer.snare)
+  assert(peer.state.on)
+})
+
+test('bait during an escape waits for the next full descent and preserves the paused song', t => {
+  const { peer, jump, grouch, start } = game(t)
+  jump(CUT_MS)
+  jump(67000)
+  const before = grouch.route(67000)
+  peer.baitTrap()
+  assert.deepEqual(grouch.route(67000), before)
+  assert.equal(trapArrival(grouch.raid), undefined)
+  jump(HOME_MS)
+  assert.equal(grouch.raid.start, start + HOME_MS - DEPART_MS)
+  assert(grouch.route(10000).riding)
+  jump(HOME_MS + 25000)
+  assert(grouch.raid.defeat.trapped)
+  assert(!peer.state.on)
+  peer.set(true)
+  assert.equal(peer.state.startedAt, Date.now() - CUT_MS)
 })

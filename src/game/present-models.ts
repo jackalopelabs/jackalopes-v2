@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { ColoredParts } from './colored-parts'
 import type { Present } from './christmas-presents'
 
-export function wrappedBox({ width, height, wrap, ribbon }: Present) {
+export function wrappedBox({ width, height, wrap, ribbon }: { width: number; height: number; wrap: string; ribbon: string }) {
   const box = new ColoredParts(), lid = new ColoredParts()
   const depth = height - .13
   // Four walls leave a real opening below the bow.
